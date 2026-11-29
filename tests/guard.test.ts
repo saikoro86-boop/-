@@ -18,3 +18,11 @@ test("失敗があっても、少し減っただけなら公開する(一部の�
 test("前回が少ないとき(初回など)は、割合では判断しない", () => {
   assert.equal(shouldRefusePublish({ errors: 2, curCount: 5, prevCount: 20 }), null);
 });
+test("境界: 前回がちょうど50件なら割合で判断し、ちょうど3割なら公開する(3割「未満」だけ見送る)", () => {
+  assert.equal(shouldRefusePublish({ errors: 1, curCount: 15, prevCount: 50 }), null);
+  assert.match(shouldRefusePublish({ errors: 1, curCount: 14, prevCount: 50 })!, /急に減って/);
+  assert.equal(shouldRefusePublish({ errors: 1, curCount: 1, prevCount: 49 }), null);
+});
+test("見送る理由には、前回と今回の件数が入る", () => {
+  assert.match(shouldRefusePublish({ errors: 1, curCount: 14, prevCount: 50 })!, /50件.*14件/);
+});
