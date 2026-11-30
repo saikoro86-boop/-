@@ -31,3 +31,14 @@ test("庭球場・球技場・運動場はコート、会議室・研修室は�
   for (const ok of ["庭球場A", "球技場", "運動場全面", "テニスコートA", "多目的コートA", "コートB(砂入り人工芝)"]) assert.ok(isTennisCourt(c(ok)), ok);
   for (const ng of ["会議室", "研修室", "第1トレーニング室", "控室"]) assert.ok(!isTennisCourt(c(ng)), ng);
 });
+
+test("isOpen: 〇・○・◯ の表記ゆれは空き。×・△・●・空欄・複数文字は空きではない", () => {
+  const slot = (mark: string) => ({ start: 9, end: 10, mark });
+  for (const m of ["〇", "○", "◯"]) assert.equal(isOpen(slot(m)), true, m);
+  for (const m of ["×", "△", "●", "", "〇〇", " 〇"]) assert.equal(isOpen(slot(m)), false, JSON.stringify(m));
+});
+
+test("parseAvailability: 施設の区画がない HTML や空文字は、例外にせず空で返す", () => {
+  assert.deepEqual(parseAvailability(""), []);
+  assert.deepEqual(parseAvailability("<html><body>メンテナンス中</body></html>"), []);
+});
