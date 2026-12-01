@@ -199,6 +199,41 @@ test("validateIngest: 対象エリア・型・範囲を検査し、許可外の�
   assert.equal(bad!.slots.length, 0);
 });
 
+test("validateIngest: オブジェクトでない入力・上限・範囲外の時刻・対象外エリアの項目は落とす", () => {
+  const allowed = ["奈良市", "生駒市"];
+  for (const b of [null, undefined, "x", 5]) assert.equal(validateIngest(b, allowed), null);
+  const slot = (over: object) => ({ date: "2026-11-20", site: "奈良市", facility: "F", court: "A", start: 9, end: 12, ...over });
+  const r = validateIngest(ingestBody({
+    slots: [
+      slot({}),
+      slot({ end: 31 }), // 30時を超える
+      slot({ start: -1 }), // 0時より前
+      slot({ start: "9" }), // 数値でない
+      slot({ site: "生駒市" }), // 送り元の sites にあるので通る
+      slot({ facility: "" }), // 空の施設名
+      slot({ court: "x".repeat(61) }), // 長すぎる
+      slot({ offline: "yes" }), // offline は true のときだけ引き継ぐ
+      null,
+    ],
+  }), allowed)!;
+  assert.deepEqual(r.slots.map((s) => [s.site, s.start, s.end, s.offline]), [
+    ["奈良市", 9, 12, undefined], ["生駒市", 9, 12, undefined], ["奈良市", 9, 12, undefined],
+  ]);
+  // maxItems を超える分は切り捨てる
+  assert.equal(validateIngest(ingestBody({ slots: [slot({}), slot({}), slot({})] }), allowed, 2)!.slots.length, 2);
+});
+
+test("validateIngest: 連絡先・コート番号・URL は、鍵のエリアが対象内で、形が合うものだけ残す", () => {
+  const r = validateIngest(ingestBody({
+    contacts: { "奈良市|F": { tel: "1" }, "木津川市|F": { tel: "2" }, "奈良市|G": "文字列" },
+    courtCodes: { "奈良市|F": "12", "奈良市|G": 12, "奈良市|H": "x".repeat(21) },
+    facilityUrls: { "奈良市|F": "https://example.com/", "生駒市|F": "" },
+  }), ["奈良市", "生駒市"])!;
+  assert.deepEqual(Object.keys(r.contacts), ["奈良市|F"]);
+  assert.deepEqual(r.courtCodes, { "奈良市|F": "12" });
+  assert.deepEqual(r.facilityUrls, { "奈良市|F": "https://example.com/" });
+});
+
 test("/ingest: 合言葉が合えば KV に保存し、/ingest-data で読める", async () => {
   const kv = fakeKV();
   const r = await worker.fetch(ingestReq(ingestBody()), { ...env, INGEST: kv } as typeof env);
