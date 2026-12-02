@@ -323,3 +323,11 @@ grant select, insert, update, delete on all tables in schema public to authentic
 revoke all on login_codes, login_attempts from authenticated, anon;
 grant all on all tables in schema public to service_role;
 grant usage, select on all sequences in schema public to authenticated, service_role;
+
+-- ===== 内部用の関数は、外から呼べないようにする =====
+-- Supabase は新しい関数に、ログインしていない人(anon)も含めて実行権限を自動で付ける。
+-- 判定用の3つは、権限の判定(RLS)の中で使うので、ログインした人にだけ残す。
+-- 役割を守る仕組み(トリガー用)の3つは、トリガーとして動くだけでよいので、誰にも渡さない。
+revoke execute on function is_coach(), is_recorder(), my_team(), handle_new_user(), profiles_guard(), goals_guard() from public, anon;
+revoke execute on function handle_new_user(), profiles_guard(), goals_guard() from authenticated;
+grant execute on function is_coach(), is_recorder(), my_team() to authenticated, service_role;

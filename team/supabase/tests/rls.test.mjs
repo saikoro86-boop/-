@@ -14,6 +14,7 @@ create table storage.objects (id uuid default gen_random_uuid(), bucket_id text,
 alter table storage.objects enable row level security;
 create function storage.foldername(name text) returns text[] language sql as $$ select (string_to_array(name,'/'))[1:array_length(string_to_array(name,'/'),1)-1] $$;
 `);
+await db.exec(`alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;`);
 const schema = fs.readFileSync((process.argv[2] ?? new URL('../schema.sql', import.meta.url).pathname), 'utf8');
 await db.exec(schema);
 await db.exec(schema); // 2回実行しても壊れない(何度でも実行できる)
@@ -40,6 +41,18 @@ const sup = (sql) => db.exec(sql);
   t('ログインしていない人(anon)は表に触れない', anonDenied);
   const direct = await as('coach', `select * from login_codes`);
   t('監督でも、画面から login_codes に触れない(権限なし)', !direct.ok);
+}
+
+// --- 内部用の関数の実行権限 ---
+{
+  const callAs = async (role, fn) => { await db.exec(`set role ${role}; set test.uid=''`); try { await db.query(`select ${fn}()`); return true; } catch { return false; } finally { await db.exec(`reset role`); } };
+  for (const fn of ['is_coach', 'is_recorder', 'my_team']) {
+    t(`anon は ${fn}() を呼べない`, !(await callAs('anon', fn)));
+    t(`ログインした人は ${fn}() を呼べる(RLS の判定に必要)`, await callAs('authenticated', fn));
+  }
+  for (const fn of ['handle_new_user', 'profiles_guard', 'goals_guard']) {
+    t(`${fn}() は anon も authenticated も直接は呼べない`, !(await callAs('anon', fn)) && !(await callAs('authenticated', fn)));
+  }
 }
 
 // --- 役割と自己昇格 ---
