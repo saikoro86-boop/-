@@ -90,3 +90,16 @@ test("markNew: 日付つきの失敗は、その日だけ印を付けない(ほ�
   assert.equal(r.byDate["2026-11-14"][0][4], undefined);  // 失敗していた日
   assert.equal(r.byDate["2026-11-15"][0][4], 1);          // 10〜12時が新しく空いた
 });
+
+// ---- 🆕 前回の枠との重なり方 ----
+test("markNew: 前回の枠を一部しか覆わない枠には🆕、前回の隣り合う2つの枠で覆えるなら付けない", () => {
+  const courts: [string, string, string][] = [["奈良市", "A", "1"]];
+  const prev = { courts, byDate: { "2026-11-10": [[0, 9, 11, 0], [0, 11, 13, 0]] as any } };
+  const cur = {
+    courts,
+    byDate: { "2026-11-10": [[0, 9, 13, 0], [0, 10, 14, 0], [0, 8, 9, 0]] as any },
+  };
+  const r = markNew(cur, prev);
+  // 9-13 は前回の2枠で隙間なく覆える / 10-14 は 13時以降が新しい / 8-9 は前回なし
+  assert.deepEqual(r.byDate["2026-11-10"].map((x) => x[4] ?? 0), [0, 1, 1]);
+});
