@@ -13,7 +13,9 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   try {
     const admin = createClient(url, serviceKey);
-    const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+    // 接続元は、通信する側が書き換えられない値を使う。cf-connecting-ip(Cloudflare が付ける)を優先し、
+    // なければ x-forwarded-for の「最後」(受け取った側のサーバーが付けた値)。先頭は、相手が自分で書けるので使わない
+    const ip = req.headers.get('cf-connecting-ip')?.trim() || req.headers.get('x-forwarded-for')?.split(',').pop()?.trim() || 'unknown';
 
     const since = new Date(Date.now() - WINDOW_MS).toISOString();
     const { count } = await admin.from('login_attempts').select('*', { count: 'exact', head: true }).eq('ip', ip).gte('at', since);
