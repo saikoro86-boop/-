@@ -106,3 +106,17 @@ test("mergeIngest: 時刻が不正・未来なら混ぜない", () => {
   const future = Date.parse("2026-11-17T06:00:00Z");
   assert.match(mergeIngest(acc, ingestData("2026-11-17T07:00:00Z"), ["奈良市"], future), /古い/); // 未来(age<0)も使わない
 });
+
+test("mergeIngest: ちょうど6時間前は使う。対象のエリアが1つもなければ、何も混ぜず失敗も消さない", () => {
+  const acc = blockedAcc();
+  const edge = Date.parse("2026-11-17T10:00:00Z");
+  // ちょうど6時間前は「古い」に入らない(境目は含めて使う)
+  assert.match(mergeIngest(acc, ingestData("2026-11-17T04:00:00Z"), ["奈良市"], edge), /取り込み: 奈良市 /);
+
+  const acc2 = blockedAcc();
+  const before = acc2.failures.length;
+  const msg = mergeIngest(acc2, ingestData("2026-11-17T04:00:00Z"), ["木津川市"], Date.parse("2026-11-17T06:00:00Z"));
+  assert.match(msg, /対象のエリアがありません/);
+  assert.equal(acc2.failures.length, before); // 失敗の記録は残る
+  assert.deepEqual(acc2.ingestedAt, {});
+});
