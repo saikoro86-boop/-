@@ -120,3 +120,32 @@ test("体育館・競技場だけの建物: 部屋(会議室・研修室・ト�
   assert.ok(!f.pred(crt("会議室")) && !f.pred(crt("トレーニング室")));
   assert.ok(f.pred(crt("A面")) && f.pred(crt("アリーナ")) && f.pred(crt("体育館A")));
 });
+
+test("pickNaraSuperAppTargets: 利用目的が無い建物は除き、空の公式URLは undefined にする。別の目的も指定できる", () => {
+  const mini: NaraSuperAppTopResponse = {
+    returnValue: {
+      facilitiesResultList: [
+        {
+          facilityId: "F1",
+          facilityName: "試験公園",
+          municipality: "試験市",
+          facilityURL: "",
+          buildingList: [
+            { buildingId: "B1", buildingName: "テニス棟", purposeUseList: ["テニス", "野球"] },
+            { buildingId: "B2", buildingName: "目的なし棟" },
+            { buildingId: "B3", buildingName: "野球棟", purposeUseList: ["野球"] },
+          ],
+        },
+      ],
+    },
+  };
+  const t = pickNaraSuperAppTargets(mini);
+  assert.deepEqual(t.map((x) => x.buildingId), ["B1"]);
+  assert.equal(t[0].facilityUrl, undefined);
+  assert.deepEqual(pickNaraSuperAppTargets(mini, "野球").map((x) => x.buildingId), ["B1", "B3"]);
+});
+
+test("nsaReservationUrl: IDに記号が含まれても、URLが壊れないようエンコードする", () => {
+  const u = nsaReservationUrl("a&b", "c=d");
+  assert.ok(u.endsWith("facilitiesId=a%26b&buildingId=c%3Dd"), u);
+});
