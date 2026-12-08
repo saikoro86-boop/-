@@ -57,3 +57,31 @@ test("「施設を利用できません」のマスは空きとして数えな�
   const total = html4.match(/<td[^>]*>\s*<img[^>]*alt="/g)!.length;
   assert.equal(parseKizugawaHtml(html4).length + html4.match(/alt="予約済みです"/g)!.length + unavailable, total);
 });
+
+/** 日付ヘッダと行から、最小限の画面 HTML を組み立てる(構造は実画面と同じ) */
+const mini = (days: [number, number][], rows: [string, string[]][]) =>
+  `<input name="optYear" type="hidden" value="2026"><h3>木津川市<br>テスト公園</h3>` +
+  `<div class="box_title"><h4><a>テニスコートＡ</a></h4></div>` +
+  `<table class="box_calendar"><tr class="date"><th></th>` +
+  days.map(([m, d]) => `<th><p class="day">${m}<span>月</span>${d}<span>日</span></p></th>`).join("") +
+  `</tr>` +
+  rows
+    .map(([t, cells]) => `<tr><th class="th_sticky">${t}</th>` + cells.map((a) => `<td><img alt="${a}"></td>`).join("") + `</tr>`)
+    .join("") +
+  `</table>`;
+
+test("12月から1月へ月が戻ったら、年をまたいだ日付にする", () => {
+  const slots = parseKizugawaHtml(mini([[12, 31], [1, 1]], [["09:00 - 10:00", ["空いています", "空いています"]]]));
+  assert.deepEqual(slots.map((s) => s.date), ["2026-12-31", "2027-01-01"]);
+});
+
+test("30分刻みの時刻は、時の小数(9.5 = 9:30)で読む", () => {
+  const [s] = parseKizugawaHtml(mini([[11, 6]], [["09:30 - 11:00", ["空いています"]]]));
+  assert.equal(s.start, 9.5);
+  assert.equal(s.end, 11);
+});
+
+test("日付の数と列の数が合わない行は、読まない(ずれた日付を空きにしない)", () => {
+  const slots = parseKizugawaHtml(mini([[11, 6], [11, 7]], [["09:00 - 10:00", ["空いています"]]]));
+  assert.deepEqual(slots, []);
+});
