@@ -1,4 +1,4 @@
-// 監督だけが使える選手の管理: 追加(コード発行)・コードの再発行・退部。
+// 監督だけが使える選手・監督の管理: 追加(コード発行)・コードの再発行・退部。
 // 呼び出した人が監督かどうかは、ここで必ず確かめる(画面の制限には頼らない)。
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
 import { cors, hashCode, json, newCode } from '../_shared/common.ts';
@@ -34,6 +34,8 @@ Deno.serve(async (req) => {
       const name = String(body.name ?? '').trim().slice(0, 40);
       if (!name) return json({ error: 'name_required' }, 400);
       const teamId = body.team_id == null ? null : Number(body.team_id);
+      // 監督を増やすときは role に 'coach' を渡す(監督だけがこの処理を呼べる)。それ以外は、必ず選手
+      const role = body.role === 'coach' ? 'coach' : 'player';
       // ログインはコードで行うので、メールアドレスは使わない見せかけのもの(届かない・推測されない)
       const { data: created, error } = await admin.auth.admin.createUser({
         email: `${crypto.randomUUID()}@lta.invalid`,
@@ -41,13 +43,18 @@ Deno.serve(async (req) => {
         user_metadata: { name, team_id: teamId },
       });
       if (error || !created.user) throw error ?? new Error('createUser failed');
+      // プロフィールは、自動で選手として作られる。監督にするのは、サーバー側のこの処理だけ(選手が自分で変えることはできない)
+      if (role === 'coach') {
+        const { error: roleError } = await admin.from('profiles').update({ role: 'coach' }).eq('id', created.user.id);
+        if (roleError) throw roleError;
+      }
       return json({ id: created.user.id, code: await issue(created.user.id) });
     }
 
-    // 以降は対象の選手が必要。監督自身は対象にできない
+    // 以降は対象の人が必要。自分自身は対象にできない(うっかり自分を退部にして、全員が締め出されるのを防ぐ)。他の監督は対象にできる
     const playerId = String(body.player_id ?? '');
     const { data: target } = await admin.from('profiles').select('id, role').eq('id', playerId).single();
-    if (!target || target.role === 'coach') return json({ error: 'invalid_target' }, 400);
+    if (!target || target.id === auth.user.id) return json({ error: 'invalid_target' }, 400);
 
     if (action === 'reissue') return json({ code: await issue(playerId) });
 

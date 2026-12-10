@@ -194,6 +194,7 @@ function openSheet(sec, row) {
   const form = el('form'), inputs = {}, getters = {};
   for (const f of sec.fields) {
     if (f.coachOnly && !isCoach()) continue;
+    if (f.key === 'role' && row?.role === 'coach') continue;
     const opts = (list, val, name, blank) => [blank === false ? null : el('option', { value: '', textContent: '—' }), list.map((x, i) => el('option', { value: val(x, i), textContent: name(x, i) }))];
     let input;
     if (f.type === 'textarea') input = el('textarea');
@@ -276,7 +277,8 @@ async function adminPlayer(action, p, msg) {
   if (action === 'reissue' && data?.code) showCode(p.name, data.code); else { closeSheet(); render(); }
 }
 // 選手の追加: 名前を入れるとコードが1回だけ表示される(サーバー側の処理で作る)
-function openAddPlayer() {
+function openAddPlayer(role = 'player') {
+  const who = role === 'coach' ? '監督' : '選手';
   const name = el('input', { type: 'text', id: 'np-name', required: true });
   const team = el('select', { id: 'np-team' }, el('option', { value: '', textContent: '—' }), state.teams.map((t) => el('option', { value: t.id, textContent: t.name })));
   const msg = el('p', { class: 'msg' }), form = el('form');
@@ -284,12 +286,12 @@ function openAddPlayer() {
     el('div', { class: 'actions' }, el('button', { class: 'btn ball', type: 'submit', textContent: 'コードを発行する' })));
   form.addEventListener('submit', async (e) => {
     e.preventDefault(); msg.textContent = '作成中…';
-    const { data, error } = await sb.functions.invoke('player-admin', { body: { action: 'create', name: name.value.trim(), team_id: team.value ? Number(team.value) : null } });
+    const { data, error } = await sb.functions.invoke('player-admin', { body: { action: 'create', role, name: name.value.trim(), team_id: team.value ? Number(team.value) : null } });
     if (error || !data?.code) { msg.textContent = '作れませんでした'; return; }
     await loadRefs();
     showCode(name.value.trim(), data.code);
   });
-  showSheet('選手を追加', form);
+  showSheet(who + 'を追加', form);
 }
 const canEdit = (sec, row) => (sec.table === 'profiles' ? row.id === state.me.id : row.created_by === state.me.id) || isCoach();
 const editBtn = (sec, row) => sec && canEdit(sec, row) ? el('button', { class: 'edit', textContent: '編集', onclick: () => openSheet(sec, row) }) : null;
@@ -510,11 +512,15 @@ async function viewMatches(main, sec) {
 
 async function viewPlayers(main, sec) {
   const { data } = await q('matches', 'played_on', false);
-  if (isCoach()) main.append(el('button', { class: 'btn ball', type: 'button', style: 'margin-top:8px', textContent: '＋ 選手を追加(コード発行)', onclick: openAddPlayer }));
+  if (isCoach()) main.append(el('div', { class: 'actions', style: 'margin-top:8px;flex-wrap:wrap' },
+    el('button', { class: 'btn ball', type: 'button', textContent: '＋ 選手を追加(コード発行)', onclick: () => openAddPlayer('player') }),
+    el('button', { class: 'btn', type: 'button', textContent: '＋ 監督を追加', onclick: () => openAddPlayer('coach') })));
   const list = members().sort((a, b) => (a.rank_order ?? 1e9) - (b.rank_order ?? 1e9));
   const groups = state.teams.map((t) => [t.name, list.filter((p) => p.team_id === t.id)]);
   const rest = list.filter((p) => !state.teams.some((t) => t.id === p.team_id));
   if (rest.length) groups.push(['チーム未設定', rest]);
+  const coaches = state.players.filter((p) => p.role === 'coach' && p.active !== false);
+  if (isCoach() && coaches.length > 1) groups.unshift(['監督', coaches]);
   const gone = state.players.filter((p) => p.role !== 'coach' && p.active === false);
   if (isCoach() && gone.length) groups.push(['退部した選手(監督だけに表示)', gone]);
   for (const [name, ps] of groups) if (ps.length) main.append(el('h2', { class: 'sec', textContent: name }), el('div', { class: 'grid' }, ps.map((p) => playerCard(p, data || [], sec))));

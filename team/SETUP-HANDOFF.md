@@ -42,6 +42,7 @@ PC のターミナルで、`lta-team` などの空のフォルダに移動し、
 - Supabase CLI は、グローバルに入れず、`npx supabase ...` で動かしてください。Docker を求められたら、`supabase functions deploy` に `--use-api` を付ける方法を試してください(この方法が使えるかは、あなたが確かめてください)。
 
 ## 最新の状況(更新)
+- 設置は、ほぼ完了しています(Supabase の設計・サーバー側の処理・秘密の値・画面の公開)。監督は3人で、2人目以降は「監督を追加」でコードを出して入ります。
 - Supabase のプロジェクトは、監督(私)が作成済みです。名前は `lta-team`、リージョンは東京、プロジェクトの ID は `papupnebwllcneknuqdh` です。
 - `schema.sql` は更新済みです(新しい表に自動で権限が付かない設定を想定して、権限を明記)。最新を `git pull` してから使ってください。
 - 画面の鍵は、新しい形式の「Publishable key(`sb_publishable_...`)」です。サーバー側の処理は `--no-verify-jwt` 付きで置く想定です(README 参照)。**この組み合わせで本当に動くかは、確かめていません。**動かなければ、Supabase の「Legacy API keys」タブの anon キーを使う方法も、試してください。
