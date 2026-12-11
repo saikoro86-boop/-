@@ -204,6 +204,8 @@ test('試合を大会ごとにまとめる(新しい大会が上・勝敗を数�
 
 test('仮の日付の試合は見分けられる', () => {
   assert.equal(isTentativeDate({ memo: '日付は仮(大会初日)。要確認' }), true);
+  assert.equal(isTentativeDate({ memo: '予選リーグ。日付は仮(結果の掲載日)。要確認' }), true);
+  assert.equal(isTentativeDate({ memo: '日付は大会要項より。' }), false);
   assert.equal(isTentativeDate({ memo: '' }), false);
   assert.equal(isTentativeDate({}), false);
 });

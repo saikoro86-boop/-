@@ -210,7 +210,7 @@
   }
 
   // 日付が仮(メモに「日付は仮」とある)の試合か。仮の日付は画面に出さない
-  function isTentativeDate(m) { return /^日付は仮/.test((m && m.memo) || ''); }
+  function isTentativeDate(m) { return /日付は仮/.test((m && m.memo) || ''); }
   const api = { isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, RESULTS, MATCH_TYPES, FORMATS, SLOTS, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TeamLogic = api;
