@@ -528,7 +528,12 @@ async function viewPlayers(main, sec) {
 
 async function viewRanking(main) {
   const list = members().filter((p) => p.rank_order != null).sort((a, b) => a.rank_order - b.rank_order);
-  if (!list.length) { main.append(empty('🏆', 'まだランクが決まっていません。監督が設定します。')); return; }
+  // チームの追加は、ランクが決まった選手がいなくても使えるように、先に用意する(最初はチームも選手もいないため)
+  const addTeam = isCoach() ? el('button', { class: 'btn', type: 'button', style: 'margin-top:8px', textContent: '＋ チームを追加', onclick: async () => {
+    const name = prompt('チーム名'); if (!name) return;
+    const { error } = await sb.from('teams').insert({ name }); if (error) alert('追加できませんでした'); else { await loadRefs(); render(); }
+  } }) : null;
+  if (!list.length) { main.append(empty('🏆', 'まだランクが決まっていません。監督が設定します。'), addTeam, ...state.teams.map((t) => chip(t.name))); return; }
   const pod = list.slice(0, 3), order = [pod[1], pod[0], pod[2]].filter(Boolean);
   main.append(el('div', { class: 'podium' }, order.map((p) => {
     const place = pod.indexOf(p) + 1;
@@ -537,10 +542,7 @@ async function viewRanking(main) {
   const rest = list.slice(3);
   if (rest.length) main.append(el('div', { class: 'card' }, rest.map((p, i) => el('div', { class: 'row' }, el('span', { class: 'n', textContent: i + 4 }), avatar(p, 'sm'),
     el('div', { class: 'grow' }, el('b', { textContent: p.name }), el('div', { class: 'muted', textContent: teamName(p.team_id) })), p.rank_label ? el('span', { class: 'rank', textContent: p.rank_label }) : null))));
-  if (isCoach()) main.append(el('button', { class: 'btn', type: 'button', style: 'margin-top:8px', textContent: '＋ チームを追加', onclick: async () => {
-    const name = prompt('チーム名'); if (!name) return;
-    const { error } = await sb.from('teams').insert({ name }); if (error) alert('追加できませんでした'); else { await loadRefs(); render(); }
-  } }));
+  if (addTeam) main.append(addTeam);
 }
 
 function viewMenu(main) {
