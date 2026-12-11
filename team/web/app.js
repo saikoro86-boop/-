@@ -5,7 +5,10 @@
 // ここの絞り込みは「見せない・出さない」ための画面側の補助。
 'use strict';
 
-const sb = window.supabase.createClient(window.TEAM_CONFIG.SUPABASE_URL, window.TEAM_CONFIG.SUPABASE_ANON_KEY);
+// ログイン情報は、この端末(ブラウザ)に保存して、期限が来たら自動で更新する = 一度入ったら、端末が覚えている
+const sb = window.supabase.createClient(window.TEAM_CONFIG.SUPABASE_URL, window.TEAM_CONFIG.SUPABASE_ANON_KEY, {
+  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+});
 const $ = (id) => document.getElementById(id);
 
 // field.type: text / textarea / date / month / number / url / select(options) / player / team / teams(複数) / bool / file
@@ -71,6 +74,7 @@ const SECTIONS = {
     { key: 'kind', label: '種類', type: 'select', options: ['ルール', 'シチュエーション'] },
     { key: 'player_id', label: '選手', type: 'player' },
     { key: 'score', label: '点数', type: 'number' }] },
+  account: { label: 'アカウント', custom: true, noAdd: true, coachOnly: true, icon: '🔑', hint: 'パスワードの設定' },
   quiz: { label: '問題づくり', table: 'quiz_questions', title: 'question', order: ['created_at', false], add: ['coach'], icon: '🧠', hint: 'テストの問題', coachOnly: true, fab: '＋ 問題を追加', fields: [
     { key: 'level', label: '種類', type: 'select', options: ['ルール', 'シチュエーション'], noBlank: true },
     { key: 'question', label: '問題文(シチュエーション問題は状況も書く)', type: 'textarea', required: true },
@@ -78,7 +82,7 @@ const SECTIONS = {
     { key: 'answer', label: '正解の番号(1つ目なら 1)', type: 'number', required: true },
     { key: 'explanation', label: '解説', type: 'textarea' }] },
 };
-const MENU = ['announcements', 'events', 'news', 'videos', 'notes', 'goals', 'meetings', 'tests', 'quiz'];
+const MENU = ['announcements', 'events', 'news', 'videos', 'notes', 'goals', 'meetings', 'tests', 'quiz', 'account'];
 const TABS = [
   ['home', 'ホーム', 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10'],
   ['matches', '試合', 'M12 3a9 9 0 100 18 9 9 0 000-18zM4 8c4 1 6 4 6 8M20 16c-4-1-6-4-6-8'],
@@ -170,19 +174,36 @@ function showLogin(message) {
     start();
   } });
   $('main').replaceChildren(el('div', { class: 'login' }, el('img', { class: 'login-logo', src: 'logo.jpg', alt: 'LTA' }), el('h2', { textContent: 'LTA に入る' }), el('p', { class: 'login-name', textContent: 'レゼルテニスアカデミー' }),
-    el('p', { class: 'muted', textContent: 'メンバー専用です。監督からLINEで届いたコードを入れてください。1回入れると、このスマホが覚えてくれます。' }),
-    code, el('div', { class: 'actions' }, btn), msg, el('button', { class: 'ghost', type: 'button', textContent: '監督はこちら(メールでログイン)', onclick: () => showCoachLogin() })));
+    el('p', { class: 'muted', textContent: 'メンバー専用です。選手は、監督からLINEで届いたコードを入れてください。1回入れると、このスマホが覚えてくれます。' }),
+    code, el('div', { class: 'actions' }, btn), msg, el('button', { class: 'ghost', type: 'button', textContent: '監督はこちら(メールとパスワード)', onclick: () => showCoachLogin() })));
 }
-// 監督だけメールのリンクで入る(shouldCreateUser:false … 登録済みのアドレス以外は入れない)
-function showCoachLogin() {
+// 監督: メールアドレスとパスワードで入る。1回入れば、この端末が覚える(メールを見に行かなくてよい)
+function showCoachLogin(message) {
+  const email = el('input', { type: 'email', id: 'email', placeholder: 'メールアドレス', autocomplete: 'username', autocapitalize: 'none' });
+  const pw = el('input', { type: 'password', id: 'password', placeholder: 'パスワード', autocomplete: 'current-password' });
+  const msg = el('p', { class: 'msg', textContent: message || '' });
+  const login = async (e) => {
+    e?.preventDefault(); msg.textContent = '確認中…';
+    const { error } = await sb.auth.signInWithPassword({ email: email.value.trim(), password: pw.value });
+    if (error) { msg.textContent = 'メールアドレスかパスワードが違います。'; return; }
+    start();
+  };
+  const form = el('form', { onsubmit: login }, email, pw, el('div', { class: 'actions' }, el('button', { class: 'btn ball', type: 'submit', textContent: 'ログイン' })), msg);
+  $('main').replaceChildren(el('div', { class: 'login' }, el('h2', { textContent: '監督ログイン' }),
+    el('p', { class: 'muted', textContent: '1回入れば、この端末が覚えてくれます。' }), form,
+    el('button', { class: 'ghost', type: 'button', textContent: 'パスワードを忘れた・はじめて入る(メールのリンクで入る)', onclick: () => showMagicLink() }),
+    el('button', { class: 'ghost', type: 'button', textContent: '← コードで入る(選手)', onclick: () => showLogin() })));
+}
+// 予備: メールのリンクで入る(パスワードを忘れたとき・最初の1回)。shouldCreateUser:false … 登録済みのアドレス以外は入れない
+function showMagicLink() {
   const email = el('input', { type: 'email', id: 'email', placeholder: 'メールアドレス', autocomplete: 'email' }), msg = el('p', { class: 'msg' });
   const btn = el('button', { class: 'btn ball', textContent: 'ログイン用リンクを送る', onclick: async () => {
     msg.textContent = '送信中…';
     const { error } = await sb.auth.signInWithOtp({ email: email.value.trim(), options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
-    msg.textContent = error ? '送れませんでした。登録されたメールアドレスか確認してください。' : 'メールを送りました。届いたリンクを開いてください。';
+    msg.textContent = error ? '送れませんでした。登録されたメールアドレスか確認してください。' : 'メールを送りました。届いたリンクを開いてください。入ったら「メニュー → アカウント」で、パスワードを決められます。';
   } });
-  $('main').replaceChildren(el('div', { class: 'login' }, el('h2', { textContent: '監督ログイン' }), email, el('div', { class: 'actions' }, btn), msg,
-    el('button', { class: 'ghost', type: 'button', textContent: '← コードで入る', onclick: () => showLogin() })));
+  $('main').replaceChildren(el('div', { class: 'login' }, el('h2', { textContent: 'メールのリンクで入る' }), email, el('div', { class: 'actions' }, btn), msg,
+    el('button', { class: 'ghost', type: 'button', textContent: '← パスワードで入る', onclick: () => showCoachLogin() })));
 }
 
 // ---------- 追加・編集(下から出る画面) ----------
@@ -269,13 +290,26 @@ function showCode(name, code) {
   showSheet('コードができました', el('p', { class: 'muted', textContent: `${name} さんのコードです。この画面を閉じると二度と表示されません。LINEで本人だけに渡してください。` }),
     el('div', { class: 'code', textContent: code }), el('div', { class: 'actions' }, copy, el('button', { class: 'btn ball', type: 'button', textContent: '閉じる', onclick: () => { closeSheet(); render(); } })));
 }
+// 監督の仮のパスワードを1回だけ表示する(本人が、入ったあとに、自分のパスワードへ変える)
+function showCredentials(name, email, password) {
+  const text = (email ? `メールアドレス: ${email}\n` : '') + `仮のパスワード: ${password}`;
+  const copy = el('button', { class: 'btn', type: 'button', textContent: 'コピー', onclick: async () => {
+    try { await navigator.clipboard.writeText(text); copy.textContent = 'コピーしました'; } catch (_) { copy.textContent = '長押しでコピーしてください'; }
+  } });
+  showSheet('仮のパスワードができました', el('p', { class: 'muted', textContent: `${name} さんの分です。この画面を閉じると二度と表示されません。LINEで本人だけに渡してください。入ったら「メニュー → アカウント」で、自分のパスワードに変えてもらいます。` }),
+    email ? el('p', { class: 'pre', style: 'font-weight:700', textContent: email }) : null,
+    el('div', { class: 'code', style: 'font-size:22px;letter-spacing:.06em', textContent: password }),
+    el('div', { class: 'actions' }, copy, el('button', { class: 'btn ball', type: 'button', textContent: '閉じる', onclick: () => { closeSheet(); render(); } })));
+}
 // コードの再発行・退部(監督だけ。サーバー側の処理でも監督かどうかを確かめる)
 async function adminPlayer(action, p, msg) {
   msg.textContent = '処理中…';
   const { data, error } = await sb.functions.invoke('player-admin', { body: { action, player_id: p.id } });
   if (error) { msg.textContent = '実行できませんでした'; return; }
   await loadRefs();
-  if (action === 'reissue' && data?.code) showCode(p.name, data.code); else { closeSheet(); render(); }
+  if (action === 'reissue' && data?.code) showCode(p.name, data.code);
+  else if (action === 'reissue' && data?.password) showCredentials(p.name, null, data.password); // 監督は、新しい仮のパスワード
+  else { closeSheet(); render(); }
 }
 // 選手の追加: 名前を入れるとコードが1回だけ表示される(サーバー側の処理で作る)
 function openAddPlayer(role = 'player') {
@@ -283,11 +317,17 @@ function openAddPlayer(role = 'player') {
   const name = el('input', { type: 'text', id: 'np-name', required: true });
   const team = el('select', { id: 'np-team' }, el('option', { value: '', textContent: '—' }), state.teams.map((t) => el('option', { value: t.id, textContent: t.name })));
   const msg = el('p', { class: 'msg' }), form = el('form');
-  form.append(el('label', { htmlFor: 'np-name', textContent: '名前' }), name, el('label', { htmlFor: 'np-team', textContent: 'チーム' }), team, msg,
-    el('div', { class: 'actions' }, el('button', { class: 'btn ball', type: 'submit', textContent: 'コードを発行する' })));
+  const emailIn = el('input', { type: 'email', id: 'np-email', required: true, placeholder: 'ログインに使うメールアドレス', autocomplete: 'off' });
+  form.append(el('label', { htmlFor: 'np-name', textContent: '名前' }), name,
+    ...(role === 'coach' ? [el('label', { htmlFor: 'np-email', textContent: 'メールアドレス(メールは送りません。ログインの名前として使います)' }), emailIn] : [el('label', { htmlFor: 'np-team', textContent: 'チーム' }), team]),
+    msg, el('div', { class: 'actions' }, el('button', { class: 'btn ball', type: 'submit', textContent: role === 'coach' ? '仮のパスワードを発行する' : 'コードを発行する' })));
   form.addEventListener('submit', async (e) => {
     e.preventDefault(); msg.textContent = '作成中…';
-    const { data, error } = await sb.functions.invoke('player-admin', { body: { action: 'create', role, name: name.value.trim(), team_id: team.value ? Number(team.value) : null } });
+    const { data, error } = await sb.functions.invoke('player-admin', { body: { action: 'create', role, name: name.value.trim(), email: role === 'coach' ? emailIn.value.trim() : undefined, team_id: role === 'coach' ? null : team.value ? Number(team.value) : null } });
+    if (role === 'coach') {
+      if (!data?.password) { const why = await error?.context?.json?.().catch(() => null); msg.textContent = why?.error === 'email_exists' ? 'そのメールアドレスは、すでに使われています' : 'メールアドレスの形を確認してください'; return; }
+      await loadRefs(); showCredentials(name.value.trim(), data.email, data.password); return;
+    }
     if (error || !data?.code) { msg.textContent = '作れませんでした'; return; }
     await loadRefs();
     showCode(name.value.trim(), data.code);
@@ -617,6 +657,26 @@ async function viewList(main, key, sec) {
   rows.forEach((r) => main.append(genericCard(key, r, sec)));
 }
 
+// アカウント(監督): 自分のパスワードを決める・変える。最初の仮のパスワードは、ここで自分のものに変える
+function viewAccount(main) {
+  const pw1 = el('input', { type: 'password', id: 'pw1', autocomplete: 'new-password' }), pw2 = el('input', { type: 'password', id: 'pw2', autocomplete: 'new-password' });
+  const msg = el('p', { class: 'msg' }), ok = el('p', { class: 'muted', style: 'color:var(--win);font-weight:700' });
+  const form = el('form', {}, el('label', { htmlFor: 'pw1', textContent: '新しいパスワード(12文字以上。パスワード管理アプリで作ると安全です)' }), pw1,
+    el('label', { htmlFor: 'pw2', textContent: 'もう一度' }), pw2, msg, ok, el('div', { class: 'actions' }, el('button', { class: 'btn ball', type: 'submit', textContent: 'パスワードを決める' })));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault(); ok.textContent = ''; msg.textContent = '';
+    if (pw1.value.length < 12) { msg.textContent = 'パスワードは、12文字以上にしてください'; return; }
+    if (pw1.value !== pw2.value) { msg.textContent = '2回の入力が、一致しません'; return; }
+    const { error } = await sb.auth.updateUser({ password: pw1.value });
+    if (error) { msg.textContent = 'できませんでした: ' + error.message; return; }
+    pw1.value = ''; pw2.value = ''; ok.textContent = 'パスワードを決めました。次からは、メールアドレスとパスワードで入れます。';
+  });
+  main.append(el('div', { class: 'card' }, el('h3', { textContent: state.me.name }), el('div', { class: 'muted', textContent: roleName[state.me.role] || '' })),
+    el('div', { class: 'card' }, el('h3', { textContent: 'ログイン用のパスワード' }), form),
+    el('div', { class: 'card' }, el('h3', { textContent: 'この端末' }), el('p', { class: 'muted', textContent: '一度入ると、この端末が、ログインを覚えています。ログアウトしなければ、そのままです。ホーム画面に追加して使うと、より安定します。' }),
+      el('button', { class: 'btn', type: 'button', textContent: 'ログアウト', onclick: () => $('logout').click() })));
+}
+
 // ---------- 全体 ----------
 async function loadRefs() {
   const [p, t] = await Promise.all([sb.from('profiles').select('*'), sb.from('teams').select('*').order('name')]);
@@ -639,6 +699,7 @@ async function render() {
   else if (key === 'home') await viewHome(main); else if (key === 'menu') viewMenu(main); else if (key === 'ranking') await viewRanking(main);
   else if (key === 'matches') await viewMatches(main, sec); else if (key === 'players') await viewPlayers(main, sec);
   else if (key === 'announcements') await viewAnnouncements(main, sec); else if (key === 'events') await viewEvents(main, sec);
+  else if (key === 'account') viewAccount(main);
   else if (key === 'tests') await viewTests(main, sec); else if (sec) await viewList(main, key, sec);
   if (token !== state.token) return; // 画面を移動した後の古い結果は捨てる
   const fabSec = key === 'home' ? (canAdd(SECTIONS.matches) ? SECTIONS.matches : null) : canAdd(sec) ? sec : null;

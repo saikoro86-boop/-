@@ -1,7 +1,8 @@
-// 監督だけが使える選手・監督の管理: 追加(コード発行)・コードの再発行・退部。
+// 監督だけが使える選手・監督の管理。選手は「個人コード」、監督は「メールアドレス+パスワード」で入る。
+// 追加(選手: コード発行 / 監督: 仮のパスワード発行)・再発行(コード / パスワード)・退部。
 // 呼び出した人が監督かどうかは、ここで必ず確かめる(画面の制限には頼らない)。
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
-import { cors, hashCode, json, newCode } from '../_shared/common.ts';
+import { cors, hashCode, json, newCode, newPassword } from '../_shared/common.ts';
 
 const url = Deno.env.get('SUPABASE_URL')!;
 const anonKey = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -36,6 +37,17 @@ Deno.serve(async (req) => {
       const teamId = body.team_id == null ? null : Number(body.team_id);
       // 監督を増やすときは role に 'coach' を渡す(監督だけがこの処理を呼べる)。それ以外は、必ず選手
       const role = body.role === 'coach' ? 'coach' : 'player';
+      if (role === 'coach') {
+        // 監督: メールアドレス+仮のパスワード。メールは送らない(email_confirm: true)。本人が、入ったあとに自分のパスワードへ変える
+        const email = String(body.email ?? '').trim().toLowerCase();
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json({ error: 'email_required' }, 400);
+        const password = newPassword();
+        const { data: made, error: madeError } = await admin.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { name } });
+        if (madeError || !made.user) return json({ error: /already|exists|registered/i.test(madeError?.message ?? '') ? 'email_exists' : 'create_failed' }, 400);
+        const { error: roleError } = await admin.from('profiles').update({ role: 'coach' }).eq('id', made.user.id);
+        if (roleError) throw roleError;
+        return json({ id: made.user.id, email, password });
+      }
       // ログインはコードで行うので、メールアドレスは使わない見せかけのもの(届かない・推測されない)
       const { data: created, error } = await admin.auth.admin.createUser({
         email: `${crypto.randomUUID()}@lta.invalid`,
@@ -43,11 +55,7 @@ Deno.serve(async (req) => {
         user_metadata: { name, team_id: teamId },
       });
       if (error || !created.user) throw error ?? new Error('createUser failed');
-      // プロフィールは、自動で選手として作られる。監督にするのは、サーバー側のこの処理だけ(選手が自分で変えることはできない)
-      if (role === 'coach') {
-        const { error: roleError } = await admin.from('profiles').update({ role: 'coach' }).eq('id', created.user.id);
-        if (roleError) throw roleError;
-      }
+      // プロフィールは、自動で選手として作られる(監督にできるのは、上の、監督を作る処理だけ)
       return json({ id: created.user.id, code: await issue(created.user.id) });
     }
 
@@ -56,7 +64,16 @@ Deno.serve(async (req) => {
     const { data: target } = await admin.from('profiles').select('id, role').eq('id', playerId).single();
     if (!target || target.id === auth.user.id) return json({ error: 'invalid_target' }, 400);
 
-    if (action === 'reissue') return json({ code: await issue(playerId) });
+    if (action === 'reissue') {
+      // 監督: 新しい仮のパスワードに変える(忘れたとき用)。選手: 新しいコード
+      if (target.role === 'coach') {
+        const password = newPassword();
+        const { error: pwError } = await admin.auth.admin.updateUserById(playerId, { password });
+        if (pwError) throw pwError;
+        return json({ password });
+      }
+      return json({ code: await issue(playerId) });
+    }
 
     if (action === 'retire') {
       await admin.from('profiles').update({ active: false }).eq('id', playerId);

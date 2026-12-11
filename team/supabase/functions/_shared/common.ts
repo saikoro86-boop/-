@@ -24,6 +24,19 @@ export function newCode(len = 8): string {
   return out;
 }
 
+// 監督の仮のパスワード(16文字・大文字小文字と数字。紛らわしい文字は除く)。本人が、あとで自分のものに変える
+const PW_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+export function newPassword(len = 16): string {
+  let out = '';
+  while (out.length < len) {
+    const buf = crypto.getRandomValues(new Uint8Array(len * 2));
+    for (const b of buf) {
+      if (b < 216 && out.length < len) out += PW_ALPHABET[b % PW_ALPHABET.length]; // 54×4=216。これ以上は捨てて、割ったあまりの偏りをなくす
+    }
+  }
+  return out;
+}
+
 // 入力ゆれ(全角・小文字・空白・ハイフン)をそろえる。
 // 日本語入力のままだと「ＡＢＣＤ１２３４」(全角)になるので、先に NFKC で半角にそろえる
 export function normalizeCode(input: unknown): string {
