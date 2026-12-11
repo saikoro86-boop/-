@@ -494,10 +494,9 @@ function matchCard(m, sec, inTournament) {
     el('span', { class: 'badge', textContent: m.result === '引分' ? '△' : m.result || '–' }),
     el('div', { class: 'match-body' },
       where ? el('div', { class: 'muted', textContent: where }) : null,
-      el('h3', { textContent: 'vs ' + m.opponent + (m.opponent_school ? `(${m.opponent_school})` : '') }),
+      el('h3', { textContent: [p && (partner ? `${p.name}・${partner.name}` : p.name), 'vs ' + m.opponent + (m.opponent_school ? `(${m.opponent_school})` : '')].filter(Boolean).join(' ') }), // 自分たちの選手を vs の左に
       m.score ? el('div', { class: 'score', textContent: m.score }) : null,
       tags.length ? el('div', {}, tags.map((t) => chip(t))) : null,
-      p ? el('div', { class: 'pl' }, avatar(p, 'sm'), partner ? [avatar(partner, 'sm'), txt(`${p.name}・${partner.name}`)] : txt(p.name)) : null,
       m.memo ? el('p', { class: 'pre muted', textContent: m.memo }) : null,
       m.file_path ? fileBox(m.file_path) : null),
     editBtn(sec, m));
