@@ -8,13 +8,13 @@ fi
 
 cd "$CLAUDE_PROJECT_DIR"
 
-# package.json の engines と同じ条件: 22.23.4+ / 24.22.1+ / 26.12.1+
+# package.json の engines と同じ条件: 22.24.0+ / 24.24.0+ / 26.15.0+
 is_patched() {
   command -v node >/dev/null 2>&1 || return 1
   node -e '
     const [a, b, c] = process.versions.node.split(".").map(Number);
     const ge = (x, y, z) => b > y || (b === y && c >= z);
-    const ok = (a === 22 && ge(22, 23, 4)) || (a === 24 && ge(24, 22, 1)) || (a === 26 && ge(26, 12, 1)) || a > 26;
+    const ok = (a === 22 && ge(22, 24, 0)) || (a === 24 && ge(24, 24, 0)) || (a === 26 && ge(26, 15, 0)) || a > 26;
     process.exit(ok ? 0 : 1);
   '
 }
