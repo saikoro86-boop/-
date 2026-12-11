@@ -188,3 +188,10 @@ button.tile { border: 0; text-align: left; font-family: inherit; cursor: pointer
 .login-logo { width: 148px; height: 148px; border-radius: 28px; display: block; margin: 0 auto 16px; box-shadow: var(--shadow); }
 .login { text-align: center; } .login .actions { justify-content: center; } .login input { text-align: center; letter-spacing: .15em; }
 .login-name { font: 800 14px var(--font-b); letter-spacing: .08em; color: var(--sub); margin: 0 0 18px; }
+
+/* パスワード欄の、目のアイコン(押すと表示/非表示) */
+.pwwrap { position: relative; } .pwwrap input { padding-right: 52px; }
+.pwbtn { position: absolute; right: 2px; top: 0; width: 48px; height: 100%; min-height: 44px; border: 0; background: transparent; color: var(--sub); cursor: pointer; display: grid; place-items: center; border-radius: 12px; }
+.pwbtn svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.pwbtn[aria-pressed="true"] { color: var(--link); }
+.login .pwwrap { margin-top: 10px; }

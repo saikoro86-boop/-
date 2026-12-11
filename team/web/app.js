@@ -159,6 +159,25 @@ const visibleRows = (sec, rows) => {
   return rows;
 };
 
+// パスワード欄: ふだんは隠す。目のアイコンを押すと見える、もう一度押すと隠れる
+function passwordField(id, autocomplete, placeholder) {
+  const input = el('input', { type: 'password', id, autocomplete, placeholder: placeholder || '', autocapitalize: 'none', spellcheck: false });
+  input.setAttribute('autocorrect', 'off');
+  const eye = '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>';
+  const icon = (shown) => { const s = document.createElementNS(NS, 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.innerHTML = eye + (shown ? '<path d="M3 3l18 18"/>' : ''); return s; }; // 固定の図形だけ
+  const btn = el('button', { class: 'pwbtn', type: 'button', title: 'パスワードを表示する' });
+  const set = (shown) => {
+    input.type = shown ? 'text' : 'password';
+    btn.setAttribute('aria-pressed', String(shown));
+    btn.setAttribute('aria-label', shown ? 'パスワードを隠す' : 'パスワードを表示する');
+    btn.title = shown ? 'パスワードを隠す' : 'パスワードを表示する';
+    btn.replaceChildren(icon(shown));
+  };
+  btn.addEventListener('click', () => set(input.type === 'password'));
+  set(false);
+  return { wrap: el('div', { class: 'pwwrap' }, input, btn), input };
+}
+
 // ---------- ログイン(監督が渡した個人コード) ----------
 function showLogin(message) {
   state.shown = null;
@@ -180,7 +199,7 @@ function showLogin(message) {
 // 監督: メールアドレスとパスワードで入る。1回入れば、この端末が覚える(メールを見に行かなくてよい)
 function showCoachLogin(message) {
   const email = el('input', { type: 'email', id: 'email', placeholder: 'メールアドレス', autocomplete: 'username', autocapitalize: 'none' });
-  const pw = el('input', { type: 'password', id: 'password', placeholder: 'パスワード', autocomplete: 'current-password' });
+  const pf = passwordField('password', 'current-password', 'パスワード'), pw = pf.input;
   const msg = el('p', { class: 'msg', textContent: message || '' });
   const login = async (e) => {
     e?.preventDefault(); msg.textContent = '確認中…';
@@ -188,7 +207,7 @@ function showCoachLogin(message) {
     if (error) { msg.textContent = 'メールアドレスかパスワードが違います。'; return; }
     start();
   };
-  const form = el('form', { onsubmit: login }, email, pw, el('div', { class: 'actions' }, el('button', { class: 'btn ball', type: 'submit', textContent: 'ログイン' })), msg);
+  const form = el('form', { onsubmit: login }, email, pf.wrap, el('div', { class: 'actions' }, el('button', { class: 'btn ball', type: 'submit', textContent: 'ログイン' })), msg);
   $('main').replaceChildren(el('div', { class: 'login' }, el('h2', { textContent: '監督ログイン' }),
     el('p', { class: 'muted', textContent: '1回入れば、この端末が覚えてくれます。' }), form,
     el('button', { class: 'ghost', type: 'button', textContent: 'パスワードを忘れた・はじめて入る(メールのリンクで入る)', onclick: () => showMagicLink() }),
@@ -659,10 +678,10 @@ async function viewList(main, key, sec) {
 
 // アカウント(監督): 自分のパスワードを決める・変える。最初の仮のパスワードは、ここで自分のものに変える
 function viewAccount(main) {
-  const pw1 = el('input', { type: 'password', id: 'pw1', autocomplete: 'new-password' }), pw2 = el('input', { type: 'password', id: 'pw2', autocomplete: 'new-password' });
+  const f1 = passwordField('pw1', 'new-password'), f2 = passwordField('pw2', 'new-password'), pw1 = f1.input, pw2 = f2.input;
   const msg = el('p', { class: 'msg' }), ok = el('p', { class: 'muted', style: 'color:var(--win);font-weight:700' });
-  const form = el('form', {}, el('label', { htmlFor: 'pw1', textContent: '新しいパスワード(12文字以上。パスワード管理アプリで作ると安全です)' }), pw1,
-    el('label', { htmlFor: 'pw2', textContent: 'もう一度' }), pw2, msg, ok, el('div', { class: 'actions' }, el('button', { class: 'btn ball', type: 'submit', textContent: 'パスワードを決める' })));
+  const form = el('form', {}, el('label', { htmlFor: 'pw1', textContent: '新しいパスワード(12文字以上。パスワード管理アプリで作ると安全です)' }), f1.wrap,
+    el('label', { htmlFor: 'pw2', textContent: 'もう一度' }), f2.wrap, msg, ok, el('div', { class: 'actions' }, el('button', { class: 'btn ball', type: 'submit', textContent: 'パスワードを決める' })));
   form.addEventListener('submit', async (e) => {
     e.preventDefault(); ok.textContent = ''; msg.textContent = '';
     if (pw1.value.length < 12) { msg.textContent = 'パスワードは、12文字以上にしてください'; return; }
