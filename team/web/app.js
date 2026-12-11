@@ -158,12 +158,12 @@ const visibleRows = (sec, rows) => {
 // ---------- ログイン(監督が渡した個人コード) ----------
 function showLogin(message) {
   $('nav').hidden = true; $('logout').hidden = true; $('fab').hidden = true; $('title').textContent = '';
-  const code = el('input', { type: 'text', id: 'code', placeholder: '監督からもらったコード', autocomplete: 'off', autocapitalize: 'characters', maxLength: 12 });
+  const code = el('input', { type: 'text', id: 'code', placeholder: '監督からもらったコード', autocomplete: 'off', autocapitalize: 'characters', maxLength: 24, spellcheck: false, lang: 'en', inputMode: 'text' });
   const msg = el('p', { class: 'msg', textContent: message || '' });
   const btn = el('button', { class: 'btn ball', textContent: '入る', onclick: async () => {
     msg.textContent = '確認中…';
     // コード → サーバー側の処理(Edge Function)が本人を確かめて、ログイン用の情報を返す
-    const { data, error } = await sb.functions.invoke('code-login', { body: { code: code.value.trim().toUpperCase() } });
+    const { data, error } = await sb.functions.invoke('code-login', { body: { code: code.value.normalize('NFKC').trim().toUpperCase() } });
     if (error || !data?.access_token) { msg.textContent = 'コードが違うか、使えなくなっています。監督に聞いてください。'; return; }
     await sb.auth.setSession({ access_token: data.access_token, refresh_token: data.refresh_token });
     start();

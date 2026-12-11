@@ -24,9 +24,10 @@ export function newCode(len = 8): string {
   return out;
 }
 
-// 入力ゆれ(小文字・空白・ハイフン)をそろえる
+// 入力ゆれ(全角・小文字・空白・ハイフン)をそろえる。
+// 日本語入力のままだと「ＡＢＣＤ１２３４」(全角)になるので、先に NFKC で半角にそろえる
 export function normalizeCode(input: unknown): string {
-  return String(input ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return String(input ?? '').normalize('NFKC').toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
 
 // ペッパー(サーバー側だけが持つ秘密)を混ぜた SHA-256。ペッパーが無いときは動かさない
