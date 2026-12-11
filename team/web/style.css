@@ -205,3 +205,11 @@ button.tile { border: 0; text-align: left; font-family: inherit; cursor: pointer
 .batch-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; margin-top: 4px; }
 .batch-foot { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 0 2px; background: var(--card); border-top: 1px solid var(--line); margin-top: 8px; }
 .flash { margin: 8px 0 0; padding: 10px 14px; border-radius: 12px; background: var(--ball); color: var(--on-ball); font-weight: 800; }
+
+/* 小さい画面(iPhone SE など)での崩れ直し */
+.chips { flex-wrap: wrap; } .chips .pill { white-space: nowrap; flex: none; }
+.batch-foot { flex-wrap: nowrap; gap: 6px; } .batch-foot .btn { flex: 1 1 0; min-width: 0; padding: 8px 6px; font-size: 14px; white-space: nowrap; } .batch-foot .ghost { flex: none; padding: 4px 8px; font-size: 12px; }
+@media (max-width: 380px) {
+  h1 { font-size: 22px; } .brand { font-size: 14px; } header { gap: 6px; }
+  header .ghost { padding: 4px 8px; font-size: 12px; }
+}

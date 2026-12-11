@@ -34,30 +34,50 @@
   }
 
   const RESULTS = ['勝', '負', '引分'];
+  const MATCH_TYPES = ['シングルス', 'ダブルス'];
+  const FORMATS = ['団体戦', '個人戦'];
+  const SLOTS = ['S1', 'S2', 'S3', 'D1', 'D2']; // 団体戦の、何番手か
 
   // 1行分のチェック。足りない項目の名前を、配列で返す(空なら、問題なし)。
-  // 必須: 日付(実在する日)・選手・相手。勝敗は、空か、勝/負/引分のどれか。
+  // 必須: 日付(実在する日)・選手・相手。ダブルスのときは、ペア(選手と別の人)も必須。
+  // 勝敗は、空か、勝/負/引分のどれか。区分・何番手も、空か、決まった値のどれか。
   function validateMatchRow(row) {
     const bad = [];
     if (!isValidDate(row?.played_on)) bad.push('played_on');
     if (!String(row?.player_id ?? '').trim()) bad.push('player_id');
     if (!String(row?.opponent ?? '').trim()) bad.push('opponent');
+    if (row?.match_type === 'ダブルス') {
+      const partner = String(row?.partner_id ?? '').trim();
+      if (!partner || partner === String(row?.player_id ?? '').trim()) bad.push('partner_id');
+    }
+    if (row?.match_type && !MATCH_TYPES.includes(row.match_type)) bad.push('match_type');
     if (row?.result && !RESULTS.includes(row.result)) bad.push('result');
+    if (row?.format && !FORMATS.includes(row.format)) bad.push('format');
+    if (row?.slot && !SLOTS.includes(row.slot)) bad.push('slot');
     return bad;
   }
 
-  // 空の1行。直前の行があれば、日付と大会名を引き継ぐ(同じ日・同じ大会の試合を続けて入れやすいように)
+  // 空の1行。直前の行があれば、日付・大会名・対戦校・区分を引き継ぐ(同じ日・同じ相手の試合を続けて入れやすいように)
   function blankMatchRow(today, prev) {
-    return { played_on: prev?.played_on || today, player_id: '', opponent: '', tournament: prev?.tournament || '', score: '', result: '', memo: '' };
+    return {
+      played_on: prev?.played_on || today, match_type: 'シングルス', player_id: '', partner_id: '', opponent: '', opponent_school: prev?.opponent_school || '',
+      format: prev?.format || '', slot: '', tournament: prev?.tournament || '', score: '', result: '', memo: '',
+    };
   }
 
   // 保存用の形にそろえる(前後の空白を除く・スコアを半角に・空の欄は null)
   function toMatchPayload(row) {
     const clean = (v) => { const t = String(v ?? '').trim(); return t === '' ? null : t; };
+    const doubles = row.match_type === 'ダブルス';
     return {
       played_on: row.played_on,
+      match_type: doubles ? 'ダブルス' : 'シングルス',
       player_id: row.player_id,
+      partner_id: doubles ? row.partner_id : null, // シングルスに、ペアは付けない(データベースも、断る)
       opponent: String(row.opponent).trim(),
+      opponent_school: clean(row.opponent_school),
+      format: clean(row.format),
+      slot: clean(row.slot),
       tournament: clean(row.tournament),
       score: clean(normalizeScore(row.score)),
       result: clean(row.result),
@@ -65,7 +85,7 @@
     };
   }
 
-  const api = { normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, RESULTS };
+  const api = { normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, RESULTS, MATCH_TYPES, FORMATS, SLOTS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TeamLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

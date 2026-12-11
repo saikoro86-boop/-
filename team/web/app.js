@@ -24,8 +24,13 @@ const SECTIONS = {
     { key: 'role', label: '役割(記録係にするとミーティングを書ける)', type: 'select', options: ['player', 'recorder'], names: ['選手', '記録係'], coachOnly: true, noBlank: true }] },
   matches: { label: '試合記録', table: 'matches', title: 'opponent', order: ['played_on', false], add: ['coach'], fab: '＋ 試合を記録', fields: [
     { key: 'played_on', label: '日付', type: 'date', required: true },
+    { key: 'match_type', label: '種別', type: 'select', options: ['シングルス', 'ダブルス'], noBlank: true },
     { key: 'player_id', label: '選手', type: 'player' },
-    { key: 'opponent', label: '対戦相手', type: 'text', required: true },
+    { key: 'partner_id', label: 'ペア(ダブルスのとき)', type: 'player' },
+    { key: 'opponent', label: '対戦相手(ペアは「・」でつなぐ)', type: 'text', required: true },
+    { key: 'opponent_school', label: '対戦校', type: 'text' },
+    { key: 'format', label: '区分', type: 'select', options: ['団体戦', '個人戦'] },
+    { key: 'slot', label: '何番手(団体戦のとき)', type: 'select', options: ['S1', 'S2', 'S3', 'D1', 'D2'] },
     { key: 'tournament', label: '大会・試合名', type: 'text' },
     { key: 'score', label: 'スコア(例: 6-4, 3-6, 7-5)', type: 'text' },
     { key: 'result', label: '結果', type: 'select', options: ['勝', '負', '引分'] },
@@ -108,6 +113,7 @@ function el(tag, props = {}, ...kids) {
 const txt = (t) => document.createTextNode(String(t));
 const safeUrl = (u) => /^https?:\/\//i.test(u || '') ? u : null;
 const playerOf = (id) => state.players.find((p) => p.id === id);
+const involves = (m, id) => m.player_id === id || m.partner_id === id; // その人の試合(ダブルスは、ペアの人も)
 const members = () => state.players.filter((p) => p.role !== 'coach' && p.active !== false); // 在籍中の選手(コーチ・退部者は除く)
 const teamName = (id) => state.teams.find((t) => t.id === id)?.name || '';
 const hash = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
@@ -253,7 +259,7 @@ function openSheet(sec, row) {
       form.append(el('label', { class: 'check' }, cb, txt(f.label))); continue;
     } else input = el('input', { type: { url: 'url', number: 'number', date: 'date', month: 'month' }[f.type] || 'text', step: f.type === 'number' ? 'any' : undefined });
     if (f.type !== 'file' && row && row[f.key] != null) input.value = row[f.key];
-    else if (!row && f.type === 'player' && state.me) input.value = state.me.id;
+    else if (!row && f.type === 'player' && f.key !== 'partner_id' && state.me && !isCoach()) input.value = state.me.id; // コーチは、自分では出ないので、空から選ぶ
     else if (!row && f.type === 'date') input.value = todayJst();
     else if (!row && f.type === 'month') input.value = todayJst().slice(0, 7);
     input.required = !!f.required; input.id = 'f-' + f.key; inputs[f.key] = input;
@@ -289,7 +295,13 @@ function openSheet(sec, row) {
         if (f.noBlank && payload[f.key] == null) delete payload[f.key];
       }
     }
-    if (sec.table === 'matches' && payload.score) payload.score = window.TeamLogic.normalizeScore(payload.score); // 全角のスコアも、半角にそろえる
+    if (sec.table === 'matches') {
+      if (payload.score) payload.score = window.TeamLogic.normalizeScore(payload.score); // 全角のスコアも、半角にそろえる
+      if (!payload.player_id) { msg.textContent = '選手を選んでください'; return; }
+      if (payload.match_type === 'ダブルス') {
+        if (!payload.partner_id || payload.partner_id === payload.player_id) { msg.textContent = 'ダブルスは、選手とは別の人を、ペアに選んでください'; return; }
+      } else payload.partner_id = null; // シングルスに、ペアは付けない
+    }
     if (sec.selfField && !payload[sec.selfField]) payload[sec.selfField] = state.me.id; // 本人の分として保存する
     if (sec.approval) { if (!row) payload.approved = isCoach(); else if (!isCoach()) payload.approved = false; } // 選手の追加・編集は、コーチの承認待ちにする
     if (sec.table === 'quiz_questions') {
@@ -343,24 +355,36 @@ function openBatchMatches() {
   const L = window.TeamLogic, ps = members().slice().sort((a, b) => a.name.localeCompare(b.name, 'ja'));
   const rows = loadDraft() || [L.blankMatchRow(todayJst())];
   const list = el('div'), msg = el('p', { class: 'msg' }), saveBtn = el('button', { class: 'btn ball', type: 'button' });
-  const touch = () => { saveDraft(rows); saveBtn.textContent = `まとめて保存(${rows.length}件)`; };
+  const touch = () => { saveDraft(rows); saveBtn.textContent = `保存(${rows.length}件)`; };
   const field = (label, input, cls) => el('div', { class: cls || '' }, el('label', { textContent: label }), input);
   const draw = () => {
     list.replaceChildren(...rows.map((r, i) => {
       const bad = r._bad || [], card = el('div', { class: 'batch-row' + (bad.length ? ' bad' : '') });
       const mk = (key, type, extra = {}) => { const inp = el('input', { type, value: r[key] ?? '', ...extra }); inp.addEventListener('input', () => { r[key] = inp.value; touch(); }); return inp; };
-      const player = el('select', {}, el('option', { value: '', textContent: '選手を選ぶ' }), ps.map((p) => el('option', { value: p.id, textContent: p.name })));
-      player.value = r.player_id || ''; player.addEventListener('change', () => { r.player_id = player.value; touch(); });
-      const result = el('select', {}, el('option', { value: '', textContent: '—' }), L.RESULTS.map((x) => el('option', { value: x, textContent: x })));
-      result.value = r.result || ''; result.addEventListener('change', () => { r.result = result.value; touch(); });
+      const pick = (key, list, blankLabel, extra = {}) => { // 選ぶ欄(list は [値, 表示] の配列)
+        const sel = el('select', {}, el('option', { value: '', textContent: blankLabel }), list.map(([v, n]) => el('option', { value: v, textContent: n })));
+        sel.value = r[key] || ''; sel.addEventListener('change', () => { r[key] = sel.value; touch(); }); return sel;
+      };
+      const people = ps.map((p) => [p.id, p.name]);
+      const player = pick('player_id', people, '選手を選ぶ');
+      const partner = pick('partner_id', people, 'ペアを選ぶ');
+      const syncPartner = () => { const dbl = r.match_type === 'ダブルス'; partner.disabled = !dbl; if (!dbl) { r.partner_id = ''; partner.value = ''; } };
+      const type = el('select', {}, L.MATCH_TYPES.map((x) => el('option', { value: x, textContent: x }))); // 種別は、空にしない(シングルス / ダブルス)
+      type.value = r.match_type || 'シングルス';
+      type.addEventListener('change', () => { r.match_type = type.value || 'シングルス'; syncPartner(); touch(); });
+      syncPartner();
+      const result = pick('result', L.RESULTS.map((x) => [x, x]), '—');
       const score = mk('score', 'text', { placeholder: '6-4, 3-6, 7-5', inputMode: 'text', autocomplete: 'off' });
       // スコアを入れて、勝敗がまだ空なら、勝敗を提案する(直せる)
       score.addEventListener('change', () => { r.score = L.normalizeScore(score.value); score.value = r.score; const g = L.guessResult(r.score); if (!r.result && g) { r.result = g; result.value = g; } touch(); });
+      const miss = (k, extra = '') => (bad.includes(k) ? 'miss ' : '') + extra;
       card.append(
-        field('日付', mk('played_on', 'date'), bad.includes('played_on') ? 'miss' : ''), field('選手', player, bad.includes('player_id') ? 'miss' : ''),
-        field('相手', mk('opponent', 'text', { placeholder: '相手の名前', autocomplete: 'off' }), (bad.includes('opponent') ? 'miss ' : '') + 'full'),
-        field('大会・試合名', mk('tournament', 'text', { autocomplete: 'off' }), 'full'),
+        field('日付', mk('played_on', 'date'), miss('played_on')), field('対戦校', mk('opponent_school', 'text', { autocomplete: 'off' })),
+        field('種別', type, miss('match_type')), field('区分', pick('format', L.FORMATS.map((x) => [x, x]), '—'), miss('format')),
+        field('選手', player, miss('player_id')), field('ペア(ダブルス)', partner, miss('partner_id')),
+        field('相手(ペアは「・」でつなぐ)', mk('opponent', 'text', { placeholder: '相手の名前', autocomplete: 'off' }), miss('opponent', 'full')),
         field('スコア(自分 - 相手)', score), field('結果', result),
+        field('何番手(団体戦)', pick('slot', L.SLOTS.map((x) => [x, x]), '—'), miss('slot')), field('大会・試合名', mk('tournament', 'text', { autocomplete: 'off' })),
         field('メモ', mk('memo', 'text', { autocomplete: 'off' }), 'full'),
         el('div', { class: 'batch-actions full' },
           bad.length ? chip('要確認: 赤い欄を入れてください', 'new') : null,
@@ -380,7 +404,7 @@ function openBatchMatches() {
     clearDraft(); state.flash = `${rows.length}件の試合を記録しました`; closeSheet(); render();
   });
   const addRow = el('button', { class: 'btn', type: 'button', textContent: '＋ 行を足す', onclick: () => { rows.push(L.blankMatchRow(todayJst(), rows[rows.length - 1])); touch(); draw(); list.lastChild?.scrollIntoView({ block: 'center' }); } });
-  const discard = el('button', { class: 'ghost', type: 'button', textContent: '下書きを捨てる', onclick: () => { if (confirm('入力した内容を、すべて消しますか?')) { clearDraft(); closeSheet(); } } });
+  const discard = el('button', { class: 'ghost', type: 'button', textContent: '捨てる', title: '下書きを捨てる', onclick: () => { if (confirm('入力した内容を、すべて消しますか?')) { clearDraft(); closeSheet(); } } });
   touch(); draw();
   showSheet('試合をまとめて記録', el('p', { class: 'muted', textContent: '1行が1試合です。保存を押すまで、記録されません。途中で閉じても、この端末に下書きが残ります。' + (ps.length ? '' : '(先に、選手を追加してください)') }),
     list, msg, el('div', { class: 'batch-foot' }, addRow, saveBtn, discard));
@@ -423,20 +447,23 @@ function fileBox(path) {
   return box;
 }
 function matchCard(m, sec) {
-  const p = playerOf(m.player_id), cls = m.result === '勝' ? 'w' : m.result === '負' ? 'l' : '';
+  const p = playerOf(m.player_id), partner = playerOf(m.partner_id), cls = m.result === '勝' ? 'w' : m.result === '負' ? 'l' : '';
+  const where = [m.opponent_school, m.tournament].filter(Boolean).join(' ・ ');
+  const tags = [m.match_type === 'ダブルス' ? 'ダブルス' : null, m.format, m.slot].filter(Boolean);
   return el('div', { class: 'card match ' + cls }, el('span', { class: 'stripe' }),
     el('span', { class: 'badge', textContent: m.result === '引分' ? '△' : m.result || '–' }),
     el('div', { class: 'match-body' },
-      el('div', { class: 'muted', textContent: fmtDate(m.played_on) + (m.tournament ? ' ・ ' + m.tournament : '') }),
+      el('div', { class: 'muted', textContent: fmtDate(m.played_on) + (where ? ' ・ ' + where : '') }),
       el('h3', { textContent: 'vs ' + m.opponent }),
       m.score ? el('div', { class: 'score', textContent: m.score }) : null,
-      p ? el('div', { class: 'pl' }, avatar(p, 'sm'), txt(p.name)) : null,
+      tags.length ? el('div', {}, tags.map((t) => chip(t))) : null,
+      p ? el('div', { class: 'pl' }, avatar(p, 'sm'), partner ? [avatar(partner, 'sm'), txt(`${p.name}・${partner.name}`)] : txt(p.name)) : null,
       m.memo ? el('p', { class: 'pre muted', textContent: m.memo }) : null,
       m.file_path ? fileBox(m.file_path) : null),
     editBtn(sec, m));
 }
 function playerCard(p, ms, sec) {
-  const s = stats(ms.filter((m) => m.player_id === p.id));
+  const s = stats(ms.filter((m) => involves(m, p.id)));
   return el('div', { class: 'card' }, editBtn(sec, p), avatar(p, 'lg'), el('h3', { textContent: p.name }),
     p.rank_label ? el('span', { class: 'rank', textContent: p.rank_label }) : null,
     p.role === 'recorder' ? chip('記録係', 'ball') : null,
@@ -587,7 +614,7 @@ function coachChecks(nt, at, events, notes, goals, matches) {
     add(`出欠が未回答: ${ev.title}`, recipientsOf(ev).filter((p) => !at.some((r) => r.event_id === ev.id && r.player_id === p.id)));
   add('今月の目標が未記入', players.filter((p) => !goals.some((g) => g.player_id === p.id && g.month === today.slice(0, 7))));
   add('ノートが14日以上ありません', players.filter((p) => !notes.some((n) => n.created_by === p.id && dayNum((n.noted_on || n.created_at || '0000-01-01').slice(0, 10)) >= dayNum(today) - 14)));
-  add('試合記録が30日以上ありません', players.filter((p) => !matches.some((m) => m.player_id === p.id && dayNum(m.played_on) >= dayNum(today) - 30)));
+  add('試合記録が30日以上ありません', players.filter((p) => !matches.some((m) => involves(m, p.id) && dayNum(m.played_on) >= dayNum(today) - 30)));
   return el('div', { class: 'card' }, el('h3', { textContent: '確認が必要なこと' }), rows.length ? rows : el('p', { class: 'muted', textContent: 'いまのところ、ありません ✓' }));
 }
 
@@ -605,7 +632,7 @@ async function viewHome(main) {
     markRead(nt, shown);
   }
   if (isCoach()) main.append(el('h2', { class: 'sec', textContent: 'コーチのチェック' }), coachChecks(nt, at.data || [], (e.data || []).filter(visibleTo), nts.data || [], gls.data || [], matches));
-  const mine = matches.filter((x) => x.player_id === state.me.id), personal = mine.length > 0, s = stats(personal ? mine : matches);
+  const mine = matches.filter((x) => involves(x, state.me.id)), personal = mine.length > 0, s = stats(personal ? mine : matches);
   main.append(el('div', { class: 'hero' }, el('small', { textContent: personal ? 'あなたの戦績' : 'チームの戦績' }),
     el('h2', { textContent: `${state.me.name}さん、おつかれさま` }),
     el('div', { class: 'hero-row' }, ring(s.rate),
@@ -634,7 +661,7 @@ async function viewHome(main) {
 
 async function viewMatches(main, sec) {
   const { data } = await q('matches', 'played_on', false);
-  const all = data || [], rows = state.filter === 'mine' ? all.filter((x) => x.player_id === state.me.id) : all, s = stats(rows);
+  const all = data || [], rows = state.filter === 'mine' ? all.filter((x) => involves(x, state.me.id)) : all, s = stats(rows);
   main.append(el('div', { class: 'chips' }, ...[['all', '全員'], ['mine', '自分']].map(([k, l]) =>
     el('button', { class: 'pill' + (state.filter === k ? ' on' : ''), type: 'button', textContent: l, onclick: () => { state.filter = k; render(); } })),
     canAdd(sec) ? el('button', { class: 'pill', type: 'button', style: 'margin-left:auto', textContent: '📋 まとめて記録', onclick: openBatchMatches }) : null));

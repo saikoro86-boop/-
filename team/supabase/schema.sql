@@ -104,6 +104,21 @@ create table if not exists matches (
   memo text,
   file_path text
 );
+-- シングルス/ダブルス・ペア・対戦校・団体戦/個人戦・何番手 の欄(あとから足した分。何度実行しても、よい)
+-- ダブルスは、player_id(記録した選手)と partner_id(ペア)の2人で、1試合として記録する。相手のペアは、opponent に「・」でつなぐ
+alter table matches add column if not exists match_type text not null default 'シングルス';
+alter table matches add column if not exists partner_id uuid references profiles on delete set null;
+alter table matches add column if not exists opponent_school text;
+alter table matches add column if not exists format text;
+alter table matches add column if not exists slot text;
+alter table matches drop constraint if exists matches_match_type_check;
+alter table matches add constraint matches_match_type_check check (match_type in ('シングルス', 'ダブルス'));
+alter table matches drop constraint if exists matches_format_check;
+alter table matches add constraint matches_format_check check (format is null or format in ('団体戦', '個人戦'));
+alter table matches drop constraint if exists matches_slot_check;
+alter table matches add constraint matches_slot_check check (slot is null or slot in ('S1', 'S2', 'S3', 'D1', 'D2'));
+alter table matches drop constraint if exists matches_partner_check;
+alter table matches add constraint matches_partner_check check (partner_id is null or (match_type = 'ダブルス' and partner_id is distinct from player_id));
 alter table matches enable row level security;
 drop policy if exists matches_read on matches;
 create policy matches_read on matches for select to authenticated using (true);

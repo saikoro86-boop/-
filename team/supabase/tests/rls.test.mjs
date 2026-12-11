@@ -77,6 +77,18 @@ t('選手は試合記録を追加できない', !(await as('a1', `insert into ma
 t('記録係も試合記録を追加できない', !(await as('rec', `insert into matches (played_on, opponent) values (now(), 'x')`)).ok);
 t('監督は試合記録を追加できる', (await as('coach', `insert into matches (played_on, opponent, player_id) values (now(), 'x', '${ids.a1}')`)).ok);
 t('選手は試合記録を読める', (await as('b1', `select * from matches`)).rows.length === 1);
+  {
+    const dbl = await as('coach', `insert into matches (played_on, player_id, partner_id, match_type, opponent, opponent_school, format, slot, score, result) values (now(), '${ids.a1}', '${ids.a2}', 'ダブルス', '木村・平田', '奈良女子大附属', '団体戦', 'D2', '6-3', '勝')`);
+    t('試合: ダブルス(ペア・対戦校・区分・何番手つき)を、コーチが記録できる', dbl.ok, dbl.err);
+    t('試合: ペアが自分自身だと、記録できない', !(await as('coach', `insert into matches (played_on, player_id, partner_id, match_type, opponent) values (now(), '${ids.a1}', '${ids.a1}', 'ダブルス', 'x')`)).ok);
+    t('試合: シングルスに、ペアは付けられない', !(await as('coach', `insert into matches (played_on, player_id, partner_id, match_type, opponent) values (now(), '${ids.a1}', '${ids.a2}', 'シングルス', 'x')`)).ok);
+    t('試合: 種別・区分・何番手は、決まった値だけ', !(await as('coach', `insert into matches (played_on, player_id, opponent, match_type) values (now(), '${ids.a1}', 'x', 'トリプルス')`)).ok
+      && !(await as('coach', `insert into matches (played_on, player_id, opponent, format) values (now(), '${ids.a1}', 'x', '親善')`)).ok
+      && !(await as('coach', `insert into matches (played_on, player_id, opponent, slot) values (now(), '${ids.a1}', 'x', 'S9')`)).ok);
+    t('試合: 選手は、ダブルスを追加できない', !(await as('a1', `insert into matches (played_on, player_id, partner_id, match_type, opponent) values (now(), '${ids.a1}', '${ids.a2}', 'ダブルス', 'x')`)).ok);
+    t('試合: ペアの選手にも、記録が見える', (await as('a2', `select * from matches where partner_id = '${ids.a2}'`)).rows.length === 1);
+    await sup(`delete from matches where opponent = '木村・平田'`);
+  }
 
 // --- お知らせ: 宛先のチームだけ ---
 await as('coach', `insert into announcements (body, team_ids) values ('A向け', '{1}'), ('全員', '{}'), ('B向け', '{2}')`);
