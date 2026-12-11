@@ -195,3 +195,13 @@ button.tile { border: 0; text-align: left; font-family: inherit; cursor: pointer
 .pwbtn svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .pwbtn[aria-pressed="true"] { color: var(--link); }
 .login .pwwrap { margin-top: 10px; }
+
+/* 試合のまとめて記録(下書きの表) */
+.batch-row { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; border: 1.5px solid var(--line); border-radius: 14px; padding: 10px; margin: 10px 0; background: var(--bg); }
+.batch-row.bad { border-color: var(--lose); }
+.batch-row > div { min-width: 0; } .batch-row .full { grid-column: 1 / -1; }
+.batch-row label { font-size: 11px; margin: 4px 0 2px; } .batch-row .miss label { color: var(--lose); } .batch-row .miss input, .batch-row .miss select { border-color: var(--lose); }
+.batch-row input, .batch-row select { min-height: 44px; padding: 8px 10px; }
+.batch-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; margin-top: 4px; }
+.batch-foot { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 0 2px; background: var(--card); border-top: 1px solid var(--line); margin-top: 8px; }
+.flash { margin: 8px 0 0; padding: 10px 14px; border-radius: 12px; background: var(--ball); color: var(--on-ball); font-weight: 800; }

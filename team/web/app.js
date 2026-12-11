@@ -91,7 +91,7 @@ const TABS = [
   ['menu', 'メニュー', 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z'],
 ];
 
-const state = { me: null, players: [], teams: [], filter: 'all', token: 0, quiz: null, shown: null };
+const state = { me: null, players: [], teams: [], filter: 'all', token: 0, quiz: null, shown: null, flash: null };
 const role = () => state.me?.role;
 const isCoach = () => role() === 'coach';
 const canAdd = (sec) => !!sec && !sec.noAdd && (!sec.add || sec.add.includes(role()));
@@ -289,6 +289,7 @@ function openSheet(sec, row) {
         if (f.noBlank && payload[f.key] == null) delete payload[f.key];
       }
     }
+    if (sec.table === 'matches' && payload.score) payload.score = window.TeamLogic.normalizeScore(payload.score); // 全角のスコアも、半角にそろえる
     if (sec.selfField && !payload[sec.selfField]) payload[sec.selfField] = state.me.id; // 本人の分として保存する
     if (sec.approval) { if (!row) payload.approved = isCoach(); else if (!isCoach()) payload.approved = false; } // 選手の追加・編集は、コーチの承認待ちにする
     if (sec.table === 'quiz_questions') {
@@ -330,6 +331,61 @@ async function adminPlayer(action, p, msg) {
   else if (action === 'reissue' && data?.password) showCredentials(p.name, null, data.password); // コーチは、新しい仮のパスワード
   else { closeSheet(); render(); }
 }
+// ---------- 試合のまとめて記録(下書きの表) ----------
+// 1行 = 1試合。保存を押すまでは、何も記録されない。途中で閉じても、下書きはこの端末に残る。
+// ホワイトボードの写真・スプレッドシート・公式のPDFからの取り込みも、この表に「下書き」として入れる形にする(その前の土台)。
+const DRAFT_KEY = 'ltaMatchDraft';
+const loadDraft = () => { try { const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); return Array.isArray(d) && d.length ? d : null; } catch (_) { return null; } };
+const saveDraft = (rows) => { try { localStorage.setItem(DRAFT_KEY, JSON.stringify(rows)); } catch (_) { /* 保存できなくても、入力は続けられる */ } };
+const clearDraft = () => { try { localStorage.removeItem(DRAFT_KEY); } catch (_) { /* 何もしない */ } };
+
+function openBatchMatches() {
+  const L = window.TeamLogic, ps = members().slice().sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+  const rows = loadDraft() || [L.blankMatchRow(todayJst())];
+  const list = el('div'), msg = el('p', { class: 'msg' }), saveBtn = el('button', { class: 'btn ball', type: 'button' });
+  const touch = () => { saveDraft(rows); saveBtn.textContent = `まとめて保存(${rows.length}件)`; };
+  const field = (label, input, cls) => el('div', { class: cls || '' }, el('label', { textContent: label }), input);
+  const draw = () => {
+    list.replaceChildren(...rows.map((r, i) => {
+      const bad = r._bad || [], card = el('div', { class: 'batch-row' + (bad.length ? ' bad' : '') });
+      const mk = (key, type, extra = {}) => { const inp = el('input', { type, value: r[key] ?? '', ...extra }); inp.addEventListener('input', () => { r[key] = inp.value; touch(); }); return inp; };
+      const player = el('select', {}, el('option', { value: '', textContent: '選手を選ぶ' }), ps.map((p) => el('option', { value: p.id, textContent: p.name })));
+      player.value = r.player_id || ''; player.addEventListener('change', () => { r.player_id = player.value; touch(); });
+      const result = el('select', {}, el('option', { value: '', textContent: '—' }), L.RESULTS.map((x) => el('option', { value: x, textContent: x })));
+      result.value = r.result || ''; result.addEventListener('change', () => { r.result = result.value; touch(); });
+      const score = mk('score', 'text', { placeholder: '6-4, 3-6, 7-5', inputMode: 'text', autocomplete: 'off' });
+      // スコアを入れて、勝敗がまだ空なら、勝敗を提案する(直せる)
+      score.addEventListener('change', () => { r.score = L.normalizeScore(score.value); score.value = r.score; const g = L.guessResult(r.score); if (!r.result && g) { r.result = g; result.value = g; } touch(); });
+      card.append(
+        field('日付', mk('played_on', 'date'), bad.includes('played_on') ? 'miss' : ''), field('選手', player, bad.includes('player_id') ? 'miss' : ''),
+        field('相手', mk('opponent', 'text', { placeholder: '相手の名前', autocomplete: 'off' }), (bad.includes('opponent') ? 'miss ' : '') + 'full'),
+        field('大会・試合名', mk('tournament', 'text', { autocomplete: 'off' }), 'full'),
+        field('スコア(自分 - 相手)', score), field('結果', result),
+        field('メモ', mk('memo', 'text', { autocomplete: 'off' }), 'full'),
+        el('div', { class: 'batch-actions full' },
+          bad.length ? chip('要確認: 赤い欄を入れてください', 'new') : null,
+          el('button', { class: 'ghost', type: 'button', textContent: 'この行をコピー', onclick: () => { rows.splice(i + 1, 0, { ...L.blankMatchRow(todayJst(), r), player_id: r.player_id }); touch(); draw(); } }),
+          el('button', { class: 'ghost', type: 'button', textContent: '削除', onclick: () => { rows.splice(i, 1); if (!rows.length) rows.push(L.blankMatchRow(todayJst())); touch(); draw(); } })));
+      return card;
+    }));
+  };
+  saveBtn.addEventListener('click', async () => {
+    rows.forEach((r) => { r._bad = L.validateMatchRow(r); });
+    const badCount = rows.filter((r) => r._bad.length).length;
+    if (badCount) { draw(); msg.textContent = `${badCount}件に、入っていない欄があります(赤い行)。1件も保存していません。`; list.querySelector('.batch-row.bad')?.scrollIntoView({ block: 'center' }); return; }
+    msg.textContent = '保存中…'; saveBtn.disabled = true;
+    const { error } = await sb.from('matches').insert(rows.map(L.toMatchPayload));
+    saveBtn.disabled = false;
+    if (error) { msg.textContent = '保存できませんでした(1件も保存していません): ' + error.message; return; }
+    clearDraft(); state.flash = `${rows.length}件の試合を記録しました`; closeSheet(); render();
+  });
+  const addRow = el('button', { class: 'btn', type: 'button', textContent: '＋ 行を足す', onclick: () => { rows.push(L.blankMatchRow(todayJst(), rows[rows.length - 1])); touch(); draw(); list.lastChild?.scrollIntoView({ block: 'center' }); } });
+  const discard = el('button', { class: 'ghost', type: 'button', textContent: '下書きを捨てる', onclick: () => { if (confirm('入力した内容を、すべて消しますか?')) { clearDraft(); closeSheet(); } } });
+  touch(); draw();
+  showSheet('試合をまとめて記録', el('p', { class: 'muted', textContent: '1行が1試合です。保存を押すまで、記録されません。途中で閉じても、この端末に下書きが残ります。' + (ps.length ? '' : '(先に、選手を追加してください)') }),
+    list, msg, el('div', { class: 'batch-foot' }, addRow, saveBtn, discard));
+}
+
 // 選手の追加: 名前を入れるとコードが1回だけ表示される(サーバー側の処理で作る)
 function openAddPlayer(role = 'player') {
   const who = role === 'coach' ? 'コーチ' : '選手';
@@ -580,7 +636,8 @@ async function viewMatches(main, sec) {
   const { data } = await q('matches', 'played_on', false);
   const all = data || [], rows = state.filter === 'mine' ? all.filter((x) => x.player_id === state.me.id) : all, s = stats(rows);
   main.append(el('div', { class: 'chips' }, ...[['all', '全員'], ['mine', '自分']].map(([k, l]) =>
-    el('button', { class: 'pill' + (state.filter === k ? ' on' : ''), type: 'button', textContent: l, onclick: () => { state.filter = k; render(); } }))));
+    el('button', { class: 'pill' + (state.filter === k ? ' on' : ''), type: 'button', textContent: l, onclick: () => { state.filter = k; render(); } })),
+    canAdd(sec) ? el('button', { class: 'pill', type: 'button', style: 'margin-left:auto', textContent: '📋 まとめて記録', onclick: openBatchMatches }) : null));
   main.append(el('div', { class: 'card', style: 'display:flex;align-items:center;gap:14px' }, ring(s.rate, 72),
     el('div', {}, el('div', { class: 'rec', textContent: `${s.w}勝 ${s.l}敗` }), s.form.length ? dots(s.form) : el('div', { class: 'muted', textContent: '記録なし' }))));
   if (rows.length) rows.forEach((x) => main.append(matchCard(x, sec))); else main.append(empty('🎾', 'まだ記録がありません。'));
@@ -723,6 +780,7 @@ async function render() {
   if (token !== state.token) return; // 画面を移動した後の古い結果は捨てる
   const fabSec = key === 'home' ? (canAdd(SECTIONS.matches) ? SECTIONS.matches : null) : canAdd(sec) ? sec : null;
   $('fab').hidden = !fabSec || !!state.quiz; if (fabSec) { $('fab').textContent = fabSec.fab; $('fab').onclick = () => openSheet(fabSec); }
+  if (state.flash) { main.prepend(el('p', { class: 'flash', textContent: state.flash })); state.flash = null; } // 保存した直後などの、一度だけのお知らせ
   $('main').replaceChildren(main); state.shown = key;
 }
 
