@@ -19,7 +19,7 @@
   // セットごとに数えて、取ったセットが多いほうが勝ち。数えられない・同じなら、空(提案しない)。
   // 例: '6-4, 3-6, 7-5' → '勝' / '4-6, 2-6' → '負' / '' → ''
   function guessResult(score) {
-    const sets = [...normalizeScore(score).matchAll(/(\d+)\s*-\s*(\d+)/g)].map((m) => [Number(m[1]), Number(m[2])]);
+    const sets = [...normalizeScore(score).replace(/\(\d+\)/g, '').matchAll(/(\d+)\s*-\s*(\d+)/g)].map((m) => [Number(m[1]), Number(m[2])]);
     if (!sets.length) return '';
     let mine = 0, theirs = 0;
     for (const [a, b] of sets) { if (a > b) mine++; else if (b > a) theirs++; }
@@ -85,7 +85,114 @@
     };
   }
 
-  const api = { normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, RESULTS, MATCH_TYPES, FORMATS, SLOTS };
+  // ===== 試合のシート(富中テニス部 NOTEBOOK 形式)の取り込み =====
+  // 貼り付けた表(タブ区切り。CSV も可)を読んで、「下書きの行」にする。画面には触らない。
+
+  // 表を、行と欄に分ける。引用符で囲まれた欄の中の、改行・タブ・カンマも、扱える
+  function parseTable(text) {
+    const src = String(text ?? '').replace(/\r\n?/g, '\n');
+    const delim = src.includes('\t') ? '\t' : ',';
+    const rows = []; let row = [], cell = '', quoted = false;
+    for (let i = 0; i < src.length; i++) {
+      const c = src[i];
+      if (quoted) { if (c === '"') { if (src[i + 1] === '"') { cell += '"'; i++; } else quoted = false; } else cell += c; }
+      else if (c === '"' && cell === '') quoted = true;
+      else if (c === delim) { row.push(cell); cell = ''; }
+      else if (c === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; }
+      else cell += c;
+    }
+    row.push(cell); rows.push(row);
+    return rows;
+  }
+
+  // 名前のゆれ(異体字・全角・空白)をそろえる。山﨑=山崎、澤井=沢井、櫻井=桜井 など
+  const VARIANTS = { '﨑': '崎', '髙': '高', '澤': '沢', '櫻': '桜', '邊': '辺', '邉': '辺', '齋': '斉', '齊': '斉', '廣': '広', '國': '国', '嶋': '島', '嶌': '島', '德': '徳', '實': '実', '龍': '竜', '瀧': '滝', '濱': '浜', '濵': '浜', '舘': '館', '眞': '真', '渕': '淵' };
+  function nameKey(s) {
+    return String(s ?? '').normalize('NFKC').replace(/\s+/g, '').replace(/[﨑髙澤櫻邊邉齋齊廣國嶋嶌德實龍瀧濱濵舘眞渕]/g, (c) => VARIANTS[c] || c);
+  }
+
+  // シートの名前(苗字)から、登録した選手を探す。苗字が同じ人が2人いたら、決めない(ambiguous)
+  function matchMember(name, members) {
+    const key = nameKey(name);
+    if (!key) return { id: '', reason: 'empty' };
+    const hits = (members || []).filter((m) => {
+      const parts = String(m.name ?? '').normalize('NFKC').trim().split(/\s+/);
+      const surname = nameKey(parts[0]);
+      return surname === key || (parts.length === 1 && nameKey(m.name).startsWith(key));
+    });
+    if (hits.length === 1) return { id: hits[0].id, reason: '' };
+    return { id: '', reason: hits.length ? 'ambiguous' : 'none' };
+  }
+
+  // タイブレークの書き方を、ふつうの形に直す。シート: '6(1)-7' → 6-7(1)(括弧は、負けた側の点)
+  function canonicalScore(a, b) {
+    const pa = /^(\d+)\((\d+)\)$/.exec(a), pb = /^(\d+)\((\d+)\)$/.exec(b);
+    if (pa && !pb) return `${pa[1]}-${b}(${pa[2]})`;
+    if (pb && !pa) return `${a}-${pb[1]}(${pb[2]})`;
+    return `${a}-${b}`;
+  }
+
+  const WIN_MARK = /^[〇○◯oO]$/, LOSS_MARK = /^[×✕✗xX]$/, DRAW_MARK = /^[△]$/;
+  const isMark = (c) => WIN_MARK.test(c) || LOSS_MARK.test(c) || DRAW_MARK.test(c);
+  // 数字の欄は「数字だけ(タイブレークの括弧つきも可)」。「1年生で…」のような、数字で始まるメモを、数字と取り違えない
+  const isNum = (c) => /^\d+(\(\d+\))?$/.test(c || '');
+  const isDash = (c) => /^[-‐‑–—−ー]$/.test(c || '');
+
+  // 1つのタブを読む。opts: { members: [{id, name}], date: 'YYYY-MM-DD', school: '対戦校(空なら表から読む)' }
+  // 返す: { rows, school, skipped }。rows は、画面の「下書きの行」の形(_warn に、確認してほしい点)
+  function parseNotebookTab(text, opts = {}) {
+    const grid = parseTable(text).map((r) => r.map((c) => String(c ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim()));
+    // 対戦校: 「トータルの戦績」の次の行の、自校名の6つ右
+    let school = String(opts.school || '').trim();
+    const th = grid.findIndex((r) => r.includes('トータルの戦績'));
+    if (!school && th >= 0 && grid[th + 1]) {
+      const r = grid[th + 1], i0 = r.findIndex((c) => c && !isNum(c)), v = i0 >= 0 ? r[i0 + 6] : '';
+      if (v && !isNum(v)) school = v;
+    }
+    const rows = []; let skipped = 0;
+    for (const cells of grid) {
+      // スコアの中心を探す: 「数字 - 数字」(区切りが空でも、両側に○×があればよい)
+      const cores = [];
+      for (let k = 3; k < cells.length - 3; k++) {
+        const dash = isDash(cells[k]) && isNum(cells[k - 1]) && isNum(cells[k + 1]);
+        const bare = cells[k] === '' && isMark(cells[k - 2]) && isNum(cells[k - 1]) && isNum(cells[k + 1]) && isMark(cells[k + 2]);
+        if (dash || bare) cores.push(k);
+      }
+      cores.forEach((k, bi) => {
+        const name = cells[k - 3];
+        if (!name || isMark(name) || isNum(name) || /例|名前|トータル/.test(name)) { if (name && /例/.test(name)) return; if (name) skipped++; return; }
+        const next = cores[bi + 1], memoAt = k + 4;
+        const memo = cells[memoAt] && !isNum(cells[memoAt]) && !isDash(cells[memoAt]) && (next == null || memoAt < next - 3) ? cells[memoAt] : '';
+        const m1 = cells[k - 2], m2 = cells[k + 2], warn = [];
+        const score = normalizeScore(canonicalScore(cells[k - 1], cells[k + 1]));
+        const guess = guessResult(score);
+        let result = '';
+        const mark = (m) => (WIN_MARK.test(m) ? '勝' : LOSS_MARK.test(m) ? '負' : DRAW_MARK.test(m) ? '引分' : '');
+        const r1 = mark(m1), r2 = mark(m2), inv = { 勝: '負', 負: '勝', 引分: '引分' };
+        if (r1 && r2 && r1 === r2 && r1 !== '引分') { result = guess; warn.push('〇×が両方とも同じです。スコアから決めました'); }
+        else if (r1) result = r1;
+        else if (r2) result = inv[r2];
+        else if (guess) { result = guess; warn.push('〇×が空です。スコアから提案しました'); }
+        if (/途中/.test(memo)) { result = ''; warn.push('途中の試合です。結果は、空にしました'); }
+        else if (result && guess && result !== guess && !(r1 && r2 && r1 === r2)) warn.push('〇×とスコアが、合っていません');
+        const isTeam = k <= 6, slot = isTeam && SLOTS.includes(cells[1]) ? cells[1] : '';
+        const sides = name.split(/[・･/／]/).map((x) => x.trim()).filter(Boolean);
+        const doubles = sides.length >= 2;
+        const a = matchMember(sides[0], opts.members), b = doubles ? matchMember(sides[1], opts.members) : { id: '' };
+        const label = (who, m) => (m.reason === 'ambiguous' ? `「${who}」は、同じ苗字の人が複数います。選んでください` : `「${who}」が、登録された選手に見つかりません。選んでください`);
+        if (!a.id) warn.push(label(sides[0], a));
+        if (doubles && !b.id) warn.push(label(sides[1], b));
+        rows.push({
+          played_on: opts.date || '', match_type: doubles ? 'ダブルス' : 'シングルス', player_id: a.id, partner_id: doubles ? b.id : '',
+          opponent: cells[k + 3] || '', opponent_school: school, format: isTeam ? '団体戦' : '個人戦', slot, tournament: '', score, result, memo,
+          _src: name, _warn: warn,
+        });
+      });
+    }
+    return { rows, school, skipped };
+  }
+
+  const api = { normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, RESULTS, MATCH_TYPES, FORMATS, SLOTS, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TeamLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

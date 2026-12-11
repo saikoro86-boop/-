@@ -213,3 +213,7 @@ button.tile { border: 0; text-align: left; font-family: inherit; cursor: pointer
   h1 { font-size: 22px; } .brand { font-size: 14px; } header { gap: 6px; }
   header .ghost { padding: 4px 8px; font-size: 12px; }
 }
+
+/* シートの取り込み: 確認してほしい点 */
+.import-note { font-size: 12px; } .import-note .warn { color: var(--lose); font-weight: 700; margin-top: 2px; }
+.import-summary { margin: 8px 0; padding: 10px 12px; border-radius: 12px; background: var(--chip); font-size: 14px; font-weight: 700; }

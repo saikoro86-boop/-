@@ -96,7 +96,7 @@ const TABS = [
   ['menu', 'メニュー', 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z'],
 ];
 
-const state = { me: null, players: [], teams: [], filter: 'all', token: 0, quiz: null, shown: null, flash: null };
+const state = { me: null, players: [], teams: [], filter: 'all', token: 0, quiz: null, shown: null, flash: null, importNote: null };
 const role = () => state.me?.role;
 const isCoach = () => role() === 'coach';
 const canAdd = (sec) => !!sec && !sec.noAdd && (!sec.add || sec.add.includes(role()));
@@ -368,6 +368,13 @@ function openBatchMatches() {
       const people = ps.map((p) => [p.id, p.name]);
       const player = pick('player_id', people, '選手を選ぶ');
       const partner = pick('partner_id', people, 'ペアを選ぶ');
+      const NAME_WARN = /登録された選手に見つかりません|同じ苗字/;
+      const clearNameWarn = () => { // 選手(ダブルスはペアも)を選んだら、「見つかりません」のメモを、画面からも消す
+        if (!(r.player_id && (r.match_type !== 'ダブルス' || r.partner_id) && r._warn)) return;
+        r._warn = r._warn.filter((w) => !NAME_WARN.test(w)); touch();
+        card.querySelectorAll('.warn').forEach((n) => { if (NAME_WARN.test(n.textContent)) n.remove(); });
+      };
+      player.addEventListener('change', clearNameWarn); partner.addEventListener('change', clearNameWarn);
       const syncPartner = () => { const dbl = r.match_type === 'ダブルス'; partner.disabled = !dbl; if (!dbl) { r.partner_id = ''; partner.value = ''; } };
       const type = el('select', {}, L.MATCH_TYPES.map((x) => el('option', { value: x, textContent: x }))); // 種別は、空にしない(シングルス / ダブルス)
       type.value = r.match_type || 'シングルス';
@@ -386,6 +393,7 @@ function openBatchMatches() {
         field('スコア(自分 - 相手)', score), field('結果', result),
         field('何番手(団体戦)', pick('slot', L.SLOTS.map((x) => [x, x]), '—'), miss('slot')), field('大会・試合名', mk('tournament', 'text', { autocomplete: 'off' })),
         field('メモ', mk('memo', 'text', { autocomplete: 'off' }), 'full'),
+        (r._warn && r._warn.length) || r._src ? el('div', { class: 'import-note full' }, r._src ? el('div', { class: 'muted', textContent: 'シートの名前: ' + r._src }) : null, ...(r._warn || []).map((w) => el('div', { class: 'warn', textContent: '⚠ ' + w }))) : null,
         el('div', { class: 'batch-actions full' },
           bad.length ? chip('要確認: 赤い欄を入れてください', 'new') : null,
           el('button', { class: 'ghost', type: 'button', textContent: 'この行をコピー', onclick: () => { rows.splice(i + 1, 0, { ...L.blankMatchRow(todayJst(), r), player_id: r.player_id }); touch(); draw(); } }),
@@ -397,6 +405,12 @@ function openBatchMatches() {
     rows.forEach((r) => { r._bad = L.validateMatchRow(r); });
     const badCount = rows.filter((r) => r._bad.length).length;
     if (badCount) { draw(); msg.textContent = `${badCount}件に、入っていない欄があります(赤い行)。1件も保存していません。`; list.querySelector('.batch-row.bad')?.scrollIntoView({ block: 'center' }); return; }
+    // 同じ日・同じ選手・同じ相手の記録が、すでにあれば、二重に入れないよう、確かめる(シートを2回取り込んだときなど)
+    const dates = [...new Set(rows.map((r) => r.played_on))];
+    const { data: have } = await sb.from('matches').select('played_on, player_id, opponent').in('played_on', dates);
+    const keyOf = (m) => `${m.played_on}|${m.player_id}|${String(m.opponent).trim()}`, exists = new Set((have || []).map(keyOf));
+    const dup = rows.filter((r) => exists.has(keyOf(r))).length;
+    if (dup && !confirm(`同じ日・同じ選手・同じ相手の記録が、すでに ${dup}件あります。それでも、保存しますか?`)) { msg.textContent = '保存をやめました(下書きは、残っています)'; return; }
     msg.textContent = '保存中…'; saveBtn.disabled = true;
     const { error } = await sb.from('matches').insert(rows.map(L.toMatchPayload));
     saveBtn.disabled = false;
@@ -406,8 +420,33 @@ function openBatchMatches() {
   const addRow = el('button', { class: 'btn', type: 'button', textContent: '＋ 行を足す', onclick: () => { rows.push(L.blankMatchRow(todayJst(), rows[rows.length - 1])); touch(); draw(); list.lastChild?.scrollIntoView({ block: 'center' }); } });
   const discard = el('button', { class: 'ghost', type: 'button', textContent: '捨てる', title: '下書きを捨てる', onclick: () => { if (confirm('入力した内容を、すべて消しますか?')) { clearDraft(); closeSheet(); } } });
   touch(); draw();
+  const note = state.importNote; state.importNote = null; // 取り込んだ直後の、一度だけの説明
   showSheet('試合をまとめて記録', el('p', { class: 'muted', textContent: '1行が1試合です。保存を押すまで、記録されません。途中で閉じても、この端末に下書きが残ります。' + (ps.length ? '' : '(先に、選手を追加してください)') }),
-    list, msg, el('div', { class: 'batch-foot' }, addRow, saveBtn, discard));
+    note ? el('p', { class: 'import-summary', textContent: note }) : null, list, msg, el('div', { class: 'batch-foot' }, addRow, saveBtn, discard));
+}
+
+// ---------- シートからの取り込み ----------
+// 試合の日のタブをコピーして貼ると、「下書きの表」の行になる。保存は、表で確認してから。
+function openImportMatches() {
+  const L = window.TeamLogic, ps = members();
+  const date = el('input', { type: 'date', id: 'imp-date', value: todayJst() });
+  const school = el('input', { type: 'text', id: 'imp-school', placeholder: '貼ると、自動で入ります(直せます)', autocomplete: 'off' });
+  const paste = el('textarea', { id: 'imp-text', placeholder: 'ここに貼り付け', style: 'min-height:160px;font-size:13px' });
+  const msg = el('p', { class: 'msg' });
+  paste.addEventListener('input', () => { if (!school.value.trim()) { const { school: s } = L.parseNotebookTab(paste.value, { members: [], date: date.value }); if (s) school.value = s; } });
+  const go = el('button', { class: 'btn ball', type: 'button', textContent: '下書きにする', onclick: () => {
+    if (!paste.value.trim()) { msg.textContent = 'シートの表を、貼り付けてください'; return; }
+    const out = L.parseNotebookTab(paste.value, { members: ps, date: date.value, school: school.value });
+    if (!out.rows.length) { msg.textContent = '試合が見つかりませんでした。試合の日のタブを、全部選んでコピーして、貼り付けてください'; return; }
+    const add = out.rows.filter((r) => r._warn.length || L.validateMatchRow(r).length).length;
+    saveDraft([...(loadDraft() || []), ...out.rows]); // いまの下書きの後ろに足す
+    state.importNote = `${out.rows.length}件を読み取りました(${out.school || '対戦校なし'})。確認してほしい行が ${add}件あります(⚠ のメモと、赤い欄)。直してから、保存してください。保存を押すまで、記録されません。`;
+    closeSheet(); openBatchMatches();
+  } });
+  showSheet('シートから取り込み',
+    el('p', { class: 'muted', textContent: ps.length ? '1. スプレッドシートで、試合の日のタブを開く。 2. 全部を選んでコピーする(Ctrl+A → Ctrl+C)。 3. 下に貼り付ける。' : '先に、選手を追加してください。取り込んだ名前を、登録した選手と結びつけるために、必要です。' }),
+    el('label', { htmlFor: 'imp-date', textContent: '試合の日' }), date, el('label', { htmlFor: 'imp-school', textContent: '対戦校' }), school,
+    el('label', { htmlFor: 'imp-text', textContent: '貼り付け' }), paste, msg, el('div', { class: 'actions' }, go));
 }
 
 // 選手の追加: 名前を入れるとコードが1回だけ表示される(サーバー側の処理で作る)
@@ -664,7 +703,8 @@ async function viewMatches(main, sec) {
   const all = data || [], rows = state.filter === 'mine' ? all.filter((x) => involves(x, state.me.id)) : all, s = stats(rows);
   main.append(el('div', { class: 'chips' }, ...[['all', '全員'], ['mine', '自分']].map(([k, l]) =>
     el('button', { class: 'pill' + (state.filter === k ? ' on' : ''), type: 'button', textContent: l, onclick: () => { state.filter = k; render(); } })),
-    canAdd(sec) ? el('button', { class: 'pill', type: 'button', style: 'margin-left:auto', textContent: '📋 まとめて記録', onclick: openBatchMatches }) : null));
+    canAdd(sec) ? el('button', { class: 'pill', type: 'button', style: 'margin-left:auto', textContent: '📋 まとめて記録', onclick: () => openBatchMatches() }) : null,
+    canAdd(sec) ? el('button', { class: 'pill', type: 'button', textContent: '📥 シートから取り込み', onclick: openImportMatches }) : null));
   main.append(el('div', { class: 'card', style: 'display:flex;align-items:center;gap:14px' }, ring(s.rate, 72),
     el('div', {}, el('div', { class: 'rec', textContent: `${s.w}勝 ${s.l}敗` }), s.form.length ? dots(s.form) : el('div', { class: 'muted', textContent: '記録なし' }))));
   if (rows.length) rows.forEach((x) => main.append(matchCard(x, sec))); else main.append(empty('🎾', 'まだ記録がありません。'));
