@@ -217,3 +217,13 @@ button.tile { border: 0; text-align: left; font-family: inherit; cursor: pointer
 /* シートの取り込み: 確認してほしい点 */
 .import-note { font-size: 12px; } .import-note .warn { color: var(--lose); font-weight: 700; margin-top: 2px; }
 .import-summary { margin: 8px 0; padding: 10px 12px; border-radius: 12px; background: var(--chip); font-size: 14px; font-weight: 700; }
+
+/* 試合: 大会ごとのまとまり・選手の絞り込み */
+.pick { min-height: 36px; max-width: 46%; border: 1px solid var(--line); border-radius: 18px; padding: 4px 12px; background: var(--card); color: var(--text); font: 700 14px var(--font-b); }
+details.tour { margin-top: 10px; border-top: 1px solid var(--line); }
+details.tour > summary { min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; font-weight: 800; font-size: 14px; list-style-position: inside; }
+details.tour .tn { min-width: 0; overflow-wrap: anywhere; } details.tour .tr { flex: none; color: var(--sub); font-size: 13px; }
+.rec-link { display: block; text-decoration: none; color: inherit; min-height: 36px; } .rec-link i { display: block; }
+
+.src { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0 10px; }
+.src .pill { text-decoration: none; min-height: 36px; display: inline-flex; align-items: center; }

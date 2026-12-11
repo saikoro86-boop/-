@@ -485,9 +485,9 @@ function fileBox(path) {
   });
   return box;
 }
-function matchCard(m, sec) {
+function matchCard(m, sec, inTournament) {
   const p = playerOf(m.player_id), partner = playerOf(m.partner_id), cls = m.result === '勝' ? 'w' : m.result === '負' ? 'l' : '';
-  const where = [m.opponent_school, m.tournament].filter(Boolean).join(' ・ ');
+  const where = [m.opponent_school, inTournament ? null : m.tournament].filter(Boolean).join(' ・ '); // 大会ごとの見出しの下では、大会名を繰り返さない
   const tags = [m.match_type === 'ダブルス' ? 'ダブルス' : null, m.format, m.slot].filter(Boolean);
   return el('div', { class: 'card match ' + cls }, el('span', { class: 'stripe' }),
     el('span', { class: 'badge', textContent: m.result === '引分' ? '△' : m.result || '–' }),
@@ -507,7 +507,7 @@ function playerCard(p, ms, sec) {
     p.rank_label ? el('span', { class: 'rank', textContent: p.rank_label }) : null,
     p.role === 'recorder' ? chip('記録係', 'ball') : null,
     p.team_id ? el('div', { class: 'muted', textContent: teamName(p.team_id) }) : null,
-    s.n ? el('div', { class: 'rec' }, txt(`${s.w}勝${s.l}敗 `), el('i', { textContent: s.rate + '%' })) : el('div', { class: 'muted', textContent: '試合の記録なし' }),
+    s.n ? el('a', { class: 'rec rec-link', href: '#matches', onclick: () => { state.filter = p.id; } }, txt(`${s.w}勝${s.l}敗 `), el('i', { textContent: s.rate + '%  試合を見る ›' })) : el('div', { class: 'muted', textContent: '試合の記録なし' }),
     p.bio ? el('div', { class: 'clamp', textContent: p.bio }) : null);
 }
 function genericCard(key, row, sec) {
@@ -700,14 +700,43 @@ async function viewHome(main) {
 
 async function viewMatches(main, sec) {
   const { data } = await q('matches', 'played_on', false);
-  const all = data || [], rows = state.filter === 'mine' ? all.filter((x) => involves(x, state.me.id)) : all, s = stats(rows);
-  main.append(el('div', { class: 'chips' }, ...[['all', '全員'], ['mine', '自分']].map(([k, l]) =>
-    el('button', { class: 'pill' + (state.filter === k ? ' on' : ''), type: 'button', textContent: l, onclick: () => { state.filter = k; render(); } })),
+  const all = data || [];
+  // 絞り込み: 全員 / 自分(コーチ以外) / 選手1人。選手が退部などで消えていたら、全員に戻す
+  const ps = members().slice().sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+  if (state.filter !== 'all' && state.filter !== 'mine' && !ps.some((p) => p.id === state.filter)) state.filter = 'all';
+  const who = state.filter === 'mine' ? state.me.id : state.filter === 'all' ? null : state.filter;
+  const rows = who ? all.filter((x) => involves(x, who)) : all, s = stats(rows);
+  const pick = el('select', { class: 'pick', 'aria-label': '選手で絞り込む', onchange: (e) => { state.filter = e.target.value; render(); } },
+    el('option', { value: 'all', textContent: '全員' }),
+    isCoach() ? null : el('option', { value: 'mine', textContent: '自分' }),
+    ps.map((p) => el('option', { value: p.id, textContent: p.name })));
+  pick.value = state.filter;
+  main.append(el('div', { class: 'chips' }, pick,
     canAdd(sec) ? el('button', { class: 'pill', type: 'button', style: 'margin-left:auto', textContent: '📋 まとめて記録', onclick: () => openBatchMatches() }) : null,
     canAdd(sec) ? el('button', { class: 'pill', type: 'button', textContent: '📥 シートから取り込み', onclick: openImportMatches }) : null));
   main.append(el('div', { class: 'card', style: 'display:flex;align-items:center;gap:14px' }, ring(s.rate, 72),
-    el('div', {}, el('div', { class: 'rec', textContent: `${s.w}勝 ${s.l}敗` }), s.form.length ? dots(s.form) : el('div', { class: 'muted', textContent: '記録なし' }))));
-  if (rows.length) rows.forEach((x) => main.append(matchCard(x, sec))); else main.append(empty('🎾', 'まだ記録がありません。'));
+    el('div', {}, who && who !== state.me.id ? el('b', { textContent: playerOf(who)?.name || '' }) : null, el('div', { class: 'rec', textContent: `${s.w}勝 ${s.l}敗` }), s.form.length ? dots(s.form) : el('div', { class: 'muted', textContent: '記録なし' }))));
+  if (!rows.length) { main.append(empty('🎾', 'まだ記録がありません。')); return; }
+  // 大会ごとにまとめる。新しい大会から2つだけ開いておき、残りは見出しの勝敗だけ見えるようにする
+  const { data: srcs } = await sb.from('result_sources').select('tournament, title, url, file_path').order('id');
+  window.TeamLogic.groupByTournament(rows).forEach((g, i) => {
+    const d = el('details', { class: 'tour', open: i < 2 },
+      el('summary', {}, el('span', { class: 'tn', textContent: g.name }), el('span', { class: 'tr', textContent: `${g.w}勝${g.l}敗` })),
+      sourceLinks((srcs || []).filter((r) => r.tournament === g.name)),
+      g.matches.map((x) => matchCard(x, sec, true)));
+    main.append(d);
+  });
+}
+// 大会の結果PDFへのリンク。コーチは、こちらで保存した写し(公式から消えても残る)を開く。選手は公式のPDFを開く
+function sourceLinks(list) {
+  if (!list.length) return null;
+  const row = el('div', { class: 'src' });
+  list.forEach((r) => {
+    const a = el('a', { class: 'pill', href: safeUrl(r.url) || '#', target: '_blank', rel: 'noopener', textContent: '📄 ' + (list.length > 1 ? r.title : '結果PDF') });
+    if (isCoach() && r.file_path) sb.storage.from('results').createSignedUrl(r.file_path, 3600).then(({ data }) => { if (data?.signedUrl) a.href = data.signedUrl; });
+    row.append(a);
+  });
+  return row;
 }
 
 async function viewPlayers(main, sec) {

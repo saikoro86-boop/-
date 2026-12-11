@@ -192,7 +192,24 @@
     return { rows, school, skipped };
   }
 
-  const api = { normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, RESULTS, MATCH_TYPES, FORMATS, SLOTS, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab };
+  // 試合を大会ごとにまとめる(新しい大会が上)。大会名が空のものは「その他」。勝ち・負けも数える。
+  // 日付が仮でも並ぶように、大会内の並びは、日付の新しい順(同じ日は id の新しい順)
+  function groupByTournament(matches) {
+    const map = new Map();
+    for (const m of matches || []) {
+      const name = String(m.tournament || '').trim() || 'その他';
+      if (!map.has(name)) map.set(name, { name, matches: [], w: 0, l: 0, latest: '' });
+      const g = map.get(name);
+      g.matches.push(m);
+      if (m.result === '勝') g.w++; else if (m.result === '負') g.l++;
+      if (String(m.played_on) > g.latest) g.latest = String(m.played_on);
+    }
+    const out = [...map.values()];
+    for (const g of out) g.matches.sort((a, b) => (a.played_on === b.played_on ? Number(b.id) - Number(a.id) : a.played_on < b.played_on ? 1 : -1));
+    return out.sort((a, b) => (a.latest === b.latest ? a.name.localeCompare(b.name, 'ja') : a.latest < b.latest ? 1 : -1));
+  }
+
+  const api = { groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, RESULTS, MATCH_TYPES, FORMATS, SLOTS, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TeamLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -346,3 +346,23 @@ grant usage, select on all sequences in schema public to authenticated, service_
 revoke execute on function is_coach(), is_recorder(), my_team(), handle_new_user(), profiles_guard(), goals_guard() from public, anon;
 revoke execute on function handle_new_user(), profiles_guard(), goals_guard() from authenticated;
 grant execute on function is_coach(), is_recorder(), my_team() to authenticated, service_role;
+
+-- 大会の結果PDF(公式のURLと、こちらで保存した写し)。写しは非公開のバケット results に置き、コーチだけが開ける
+create table if not exists public.result_sources (
+  id bigint generated always as identity primary key,
+  tournament text not null,
+  title text not null,
+  url text not null,
+  file_path text,
+  created_at timestamptz not null default now(),
+  unique (tournament, url)
+);
+alter table public.result_sources enable row level security;
+create policy result_sources_read on public.result_sources for select to authenticated using (true);
+create policy result_sources_write on public.result_sources for all to authenticated using (public.is_coach()) with check (public.is_coach());
+grant select on public.result_sources to authenticated;
+grant insert, update, delete on public.result_sources to authenticated;
+grant all on public.result_sources to service_role;
+insert into storage.buckets (id, name, public) values ('results','results',false) on conflict (id) do nothing;
+create policy results_read on storage.objects for select to authenticated using (bucket_id = 'results' and public.is_coach());
+create policy results_delete on storage.objects for delete to authenticated using (bucket_id = 'results' and public.is_coach());

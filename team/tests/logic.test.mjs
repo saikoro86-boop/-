@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-const { normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab } = createRequire(import.meta.url)('../web/logic.js');
+const { groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab } = createRequire(import.meta.url)('../web/logic.js');
 
 test('スコアの表記を半角にそろえる', () => {
   assert.equal(normalizeScore('６－４、３ー６  7-5'), '6-4, 3-6 7-5');
@@ -188,4 +188,16 @@ test('シートの取り込み: 空の貼り付け・関係のない表では、
   assert.deepEqual(parseNotebookTab('', { members }).rows, []);
   assert.deepEqual(parseNotebookTab(tsv([['日付', '10日', '12日'], ['高木', '○', '×']]), { members }).rows, []);
   assert.deepEqual(parseNotebookTab(null, { members }).rows, []);
+});
+
+test('試合を大会ごとにまとめる(新しい大会が上・勝敗を数える・大会名なしは「その他」)', () => {
+  const g = groupByTournament([
+    { id: 1, tournament: 'A大会', played_on: '2026-01-01', result: '勝' },
+    { id: 2, tournament: 'A大会', played_on: '2026-01-01', result: '負' },
+    { id: 3, tournament: 'B大会', played_on: '2026-03-01', result: '勝' },
+    { id: 4, tournament: '', played_on: '2025-05-01', result: '' },
+  ]);
+  assert.deepEqual(g.map((x) => x.name), ['B大会', 'A大会', 'その他']);
+  assert.deepEqual([g[1].w, g[1].l], [1, 1]);
+  assert.deepEqual(g[1].matches.map((m) => m.id), [2, 1]); // 同じ日は id の新しい順
 });
