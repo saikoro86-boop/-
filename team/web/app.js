@@ -1,7 +1,7 @@
 // テニスチーム管理: 画面の組み立て。
 // 追加・編集フォームは SECTIONS の設定から作る(新しい項目は設定を足すだけ)。
 // 外から来た文字列は必ず textContent で入れる(innerHTML は使わない)。
-// 権限: coach(監督) / recorder(記録係の選手) / player(選手)。本当の制限はデータベース側(RLS)が行い、
+// 権限: coach(コーチ) / recorder(記録係の選手) / player(選手)。本当の制限はデータベース側(RLS)が行い、
 // ここの絞り込みは「見せない・出さない」ための画面側の補助。
 'use strict';
 
@@ -12,7 +12,7 @@ const sb = window.supabase.createClient(window.TEAM_CONFIG.SUPABASE_URL, window.
 const $ = (id) => document.getElementById(id);
 
 // field.type: text / textarea / date / month / number / url / select(options) / player / team / teams(複数) / bool / file
-// add: 追加できる役割(省略 = 全員)。private: 本人と監督だけが見られる。
+// add: 追加できる役割(省略 = 全員)。private: 本人とコーチだけが見られる。
 const SECTIONS = {
   players: { label: '選手', table: 'profiles', title: 'name', order: ['rank_order', true], noAdd: true, noDelete: true, fields: [
     { key: 'name', label: '名前', type: 'text', required: true },
@@ -31,7 +31,7 @@ const SECTIONS = {
     { key: 'result', label: '結果', type: 'select', options: ['勝', '負', '引分'] },
     { key: 'memo', label: '反省・メモ', type: 'textarea' },
     { key: 'file_path', label: '画像・ファイル(スコア表の写真など)', type: 'file' }] },
-  announcements: { label: 'お知らせ', table: 'announcements', title: 'body', order: ['created_at', false], add: ['coach'], icon: '📣', hint: '監督からの連絡', fab: '＋ お知らせを送る', fields: [
+  announcements: { label: 'お知らせ', table: 'announcements', title: 'body', order: ['created_at', false], add: ['coach'], icon: '📣', hint: 'コーチからの連絡', fab: '＋ お知らせを送る', fields: [
     { key: 'body', label: '内容(URLも貼れます)', type: 'textarea', required: true },
     { key: 'team_ids', label: '送り先(選ばないと全員)', type: 'teams' },
     { key: 'pinned', label: 'ホームの一番上に固定する', type: 'bool' }] },
@@ -53,7 +53,7 @@ const SECTIONS = {
     { key: 'url', label: 'URL', type: 'url' },
     { key: 'tags', label: 'タグ(例: サーブ, バックハンド)', type: 'text' },
     { key: 'memo', label: 'ポイント', type: 'textarea' }] },
-  notes: { label: 'テニスノート', table: 'notes', title: 'title', order: ['noted_on', false], private: true, icon: '📝', hint: '自分と監督だけ', fab: '＋ ノートを書く', fields: [
+  notes: { label: 'テニスノート', table: 'notes', title: 'title', order: ['noted_on', false], private: true, icon: '📝', hint: '自分とコーチだけ', fab: '＋ ノートを書く', fields: [
     { key: 'noted_on', label: '日付', type: 'date' },
     { key: 'title', label: 'タイトル', type: 'text', required: true },
     { key: 'body', label: '内容', type: 'textarea' }] },
@@ -62,7 +62,7 @@ const SECTIONS = {
     { key: 'player_id', label: '選手', type: 'player', coachOnly: true },
     { key: 'goal', label: '今月の目標(1つだけ)', type: 'textarea', required: true },
     { key: 'reflection', label: '月末のふりかえり', type: 'textarea' },
-    { key: 'coach_comment', label: '監督からのコメント', type: 'textarea', coachOnly: true }] },
+    { key: 'coach_comment', label: 'コーチからのコメント', type: 'textarea', coachOnly: true }] },
   meetings: { label: 'ミーティング', table: 'meetings', title: 'title', order: ['held_on', false], add: ['coach', 'recorder'], icon: '💬', hint: '話し合いの記録', fab: '＋ 記録を追加', fields: [
     { key: 'held_on', label: '日付', type: 'date', required: true },
     { key: 'title', label: 'テーマ', type: 'text', required: true },
@@ -108,7 +108,7 @@ function el(tag, props = {}, ...kids) {
 const txt = (t) => document.createTextNode(String(t));
 const safeUrl = (u) => /^https?:\/\//i.test(u || '') ? u : null;
 const playerOf = (id) => state.players.find((p) => p.id === id);
-const members = () => state.players.filter((p) => p.role !== 'coach' && p.active !== false); // 在籍中の選手(監督・退部者は除く)
+const members = () => state.players.filter((p) => p.role !== 'coach' && p.active !== false); // 在籍中の選手(コーチ・退部者は除く)
 const teamName = (id) => state.teams.find((t) => t.id === id)?.name || '';
 const hash = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
 const todayJst = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
@@ -120,7 +120,7 @@ const linkText = (text) => { // 本文中の http(s) のURLだけをリンクに
   for (const part of String(text).split(/(https?:\/\/[^\s]+)/g)) f.append(/^https?:\/\//.test(part) ? el('a', { href: part, target: '_blank', rel: 'noopener', textContent: part }) : txt(part));
   return f;
 };
-const roleName = { coach: '監督', recorder: '記録係', player: '選手' };
+const roleName = { coach: 'コーチ', recorder: '記録係', player: '選手' };
 function avatar(p, size) {
   const n = (p?.name || '?').trim(), cls = 'avatar c' + (hash(p?.id || n) % 6) + (size ? ' ' + size : '');
   const a = el('span', { class: cls, textContent: [...n][0] || '?' });
@@ -151,10 +151,10 @@ function ring(pct, size = 88) {
 }
 const empty = (icon, msg) => el('div', { class: 'empty' }, el('b', { textContent: icon }), msg);
 const q = (table, col, asc) => sb.from(table).select('*').order(col, { ascending: asc, nullsFirst: false });
-// 本人と監督だけが見られるもの(ノート・目標)を、画面側でも絞る
+// 本人とコーチだけが見られるもの(ノート・目標)を、画面側でも絞る
 const visibleRows = (sec, rows) => {
   if (sec.private && !isCoach()) return rows.filter((r) => r.created_by === state.me.id || r.player_id === state.me.id);
-  // 選手が共有したものは、監督が承認するまで本人と監督だけが見られる
+  // 選手が共有したものは、コーチが承認するまで本人とコーチだけが見られる
   if (sec.approval && !isCoach()) return rows.filter((r) => r.approved || r.created_by === state.me.id);
   return rows;
 };
@@ -178,25 +178,25 @@ function passwordField(id, autocomplete, placeholder) {
   return { wrap: el('div', { class: 'pwwrap' }, input, btn), input };
 }
 
-// ---------- ログイン(監督が渡した個人コード) ----------
+// ---------- ログイン(コーチが渡した個人コード) ----------
 function showLogin(message) {
   state.shown = null;
   $('nav').hidden = true; $('logout').hidden = true; $('fab').hidden = true; $('title').textContent = '';
-  const code = el('input', { type: 'text', id: 'code', placeholder: '監督からもらったコード', autocomplete: 'off', autocapitalize: 'characters', maxLength: 24, spellcheck: false, lang: 'en', inputMode: 'text' });
+  const code = el('input', { type: 'text', id: 'code', placeholder: 'コーチからもらったコード', autocomplete: 'off', autocapitalize: 'characters', maxLength: 24, spellcheck: false, lang: 'en', inputMode: 'text' });
   const msg = el('p', { class: 'msg', textContent: message || '' });
   const btn = el('button', { class: 'btn ball', textContent: '入る', onclick: async () => {
     msg.textContent = '確認中…';
     // コード → サーバー側の処理(Edge Function)が本人を確かめて、ログイン用の情報を返す
     const { data, error } = await sb.functions.invoke('code-login', { body: { code: code.value.normalize('NFKC').trim().toUpperCase() } });
-    if (error || !data?.access_token) { msg.textContent = 'コードが違うか、使えなくなっています。監督に聞いてください。'; return; }
+    if (error || !data?.access_token) { msg.textContent = 'コードが違うか、使えなくなっています。コーチに聞いてください。'; return; }
     await sb.auth.setSession({ access_token: data.access_token, refresh_token: data.refresh_token });
     start();
   } });
   $('main').replaceChildren(el('div', { class: 'login' }, el('img', { class: 'login-logo', src: 'logo.jpg', alt: 'LTA' }), el('h2', { textContent: 'LTA に入る' }), el('p', { class: 'login-name', textContent: 'レゼルテニスアカデミー' }),
-    el('p', { class: 'muted', textContent: 'メンバー専用です。選手は、監督からLINEで届いたコードを入れてください。1回入れると、このスマホが覚えてくれます。' }),
-    code, el('div', { class: 'actions' }, btn), msg, el('button', { class: 'ghost', type: 'button', textContent: '監督はこちら(メールとパスワード)', onclick: () => showCoachLogin() })));
+    el('p', { class: 'muted', textContent: 'メンバー専用です。選手は、コーチからLINEで届いたコードを入れてください。1回入れると、このスマホが覚えてくれます。' }),
+    code, el('div', { class: 'actions' }, btn), msg, el('button', { class: 'ghost', type: 'button', textContent: 'コーチはこちら(メールとパスワード)', onclick: () => showCoachLogin() })));
 }
-// 監督: メールアドレスとパスワードで入る。1回入れば、この端末が覚える(メールを見に行かなくてよい)
+// コーチ: メールアドレスとパスワードで入る。1回入れば、この端末が覚える(メールを見に行かなくてよい)
 function showCoachLogin(message) {
   const email = el('input', { type: 'email', id: 'email', placeholder: 'メールアドレス', autocomplete: 'username', autocapitalize: 'none' });
   const pf = passwordField('password', 'current-password', 'パスワード'), pw = pf.input;
@@ -208,7 +208,7 @@ function showCoachLogin(message) {
     start();
   };
   const form = el('form', { onsubmit: login }, email, pf.wrap, el('div', { class: 'actions' }, el('button', { class: 'btn ball', type: 'submit', textContent: 'ログイン' })), msg);
-  $('main').replaceChildren(el('div', { class: 'login' }, el('h2', { textContent: '監督ログイン' }),
+  $('main').replaceChildren(el('div', { class: 'login' }, el('h2', { textContent: 'コーチログイン' }),
     el('p', { class: 'muted', textContent: '1回入れば、この端末が覚えてくれます。' }), form,
     el('button', { class: 'ghost', type: 'button', textContent: 'パスワードを忘れた・はじめて入る(メールのリンクで入る)', onclick: () => showMagicLink() }),
     el('button', { class: 'ghost', type: 'button', textContent: '← コードで入る(選手)', onclick: () => showLogin() })));
@@ -290,7 +290,7 @@ function openSheet(sec, row) {
       }
     }
     if (sec.selfField && !payload[sec.selfField]) payload[sec.selfField] = state.me.id; // 本人の分として保存する
-    if (sec.approval) { if (!row) payload.approved = isCoach(); else if (!isCoach()) payload.approved = false; } // 選手の追加・編集は、監督の承認待ちにする
+    if (sec.approval) { if (!row) payload.approved = isCoach(); else if (!isCoach()) payload.approved = false; } // 選手の追加・編集は、コーチの承認待ちにする
     if (sec.table === 'quiz_questions') {
       const n = (payload.choices || '').split('\n').filter((x) => x.trim()).length;
       if (!(payload.answer >= 1 && payload.answer <= n)) { msg.textContent = `正解の番号は 1〜${n} にしてください`; return; }
@@ -309,7 +309,7 @@ function showCode(name, code) {
   showSheet('コードができました', el('p', { class: 'muted', textContent: `${name} さんのコードです。この画面を閉じると二度と表示されません。LINEで本人だけに渡してください。` }),
     el('div', { class: 'code', textContent: code }), el('div', { class: 'actions' }, copy, el('button', { class: 'btn ball', type: 'button', textContent: '閉じる', onclick: () => { closeSheet(); render(); } })));
 }
-// 監督の仮のパスワードを1回だけ表示する(本人が、入ったあとに、自分のパスワードへ変える)
+// コーチの仮のパスワードを1回だけ表示する(本人が、入ったあとに、自分のパスワードへ変える)
 function showCredentials(name, email, password) {
   const text = (email ? `メールアドレス: ${email}\n` : '') + `仮のパスワード: ${password}`;
   const copy = el('button', { class: 'btn', type: 'button', textContent: 'コピー', onclick: async () => {
@@ -320,19 +320,19 @@ function showCredentials(name, email, password) {
     el('div', { class: 'code', style: 'font-size:22px;letter-spacing:.06em', textContent: password }),
     el('div', { class: 'actions' }, copy, el('button', { class: 'btn ball', type: 'button', textContent: '閉じる', onclick: () => { closeSheet(); render(); } })));
 }
-// コードの再発行・退部(監督だけ。サーバー側の処理でも監督かどうかを確かめる)
+// コードの再発行・退部(コーチだけ。サーバー側の処理でもコーチかどうかを確かめる)
 async function adminPlayer(action, p, msg) {
   msg.textContent = '処理中…';
   const { data, error } = await sb.functions.invoke('player-admin', { body: { action, player_id: p.id } });
   if (error) { msg.textContent = '実行できませんでした'; return; }
   await loadRefs();
   if (action === 'reissue' && data?.code) showCode(p.name, data.code);
-  else if (action === 'reissue' && data?.password) showCredentials(p.name, null, data.password); // 監督は、新しい仮のパスワード
+  else if (action === 'reissue' && data?.password) showCredentials(p.name, null, data.password); // コーチは、新しい仮のパスワード
   else { closeSheet(); render(); }
 }
 // 選手の追加: 名前を入れるとコードが1回だけ表示される(サーバー側の処理で作る)
 function openAddPlayer(role = 'player') {
-  const who = role === 'coach' ? '監督' : '選手';
+  const who = role === 'coach' ? 'コーチ' : '選手';
   const name = el('input', { type: 'text', id: 'np-name', required: true });
   const team = el('select', { id: 'np-team' }, el('option', { value: '', textContent: '—' }), state.teams.map((t) => el('option', { value: t.id, textContent: t.name })));
   const msg = el('p', { class: 'msg' }), form = el('form');
@@ -408,13 +408,13 @@ function genericCard(key, row, sec) {
   }
   const lead = key === 'news' || key === 'videos' ? link(row.url, t) : null;
   const when = row.noted_on || row.held_on || (row.created_at || '').slice(0, 10);
-  // 監督には、誰の分かを出す(目標は player_id、ノートは書いた人)
+  // コーチには、誰の分かを出す(目標は player_id、ノートは書いた人)
   const owner = !isCoach() ? null : key === 'goals' ? playerOf(row.player_id) : key === 'notes' ? playerOf(row.created_by) : null;
   const wrap = el('div', { class: 'cards-pad' }, when ? el('div', { class: 'muted', textContent: fmtDate(when) }) : null,
     lead ? el('h3', {}, lead) : el('h3', { textContent: key === 'goals' ? `${(row.month || '').replace('-', '年')}月の目標` : t }));
   if (owner) wrap.append(el('div', { class: 'pl' }, avatar(owner, 'sm'), txt(owner.name)));
   if (sec?.approval && !row.approved) {
-    wrap.prepend(chip(isCoach() ? '承認待ち' : '承認待ち(監督が確認中)', 'new'));
+    wrap.prepend(chip(isCoach() ? '承認待ち' : '承認待ち(コーチが確認中)', 'new'));
     if (isCoach()) wrap.append(el('div', { class: 'actions' },
       el('button', { class: 'btn ball', type: 'button', textContent: '承認して公開', onclick: async () => { await sb.from(sec.table).update({ approved: true }).eq('id', row.id); render(); } }),
       el('button', { class: 'btn danger', type: 'button', textContent: '却下', onclick: async () => { await sb.from(sec.table).delete().eq('id', row.id); render(); } })));
@@ -423,7 +423,7 @@ function genericCard(key, row, sec) {
   for (const tag of (row.tags || '').split(/[,、]/).map((x) => x.trim()).filter(Boolean)) wrap.append(chip('#' + tag, 'ball'));
   for (const k of ['memo', 'body', 'goal']) if (row[k]) wrap.append(el('p', { class: 'pre ' + (k === 'memo' ? 'muted' : ''), textContent: row[k] }));
   if (row.reflection) wrap.append(el('div', { class: 'decide' }, el('b', { textContent: 'ふりかえり' }), txt(row.reflection)));
-  if (row.coach_comment) wrap.append(el('div', { class: 'decide coach' }, el('b', { textContent: '監督より' }), txt(row.coach_comment)));
+  if (row.coach_comment) wrap.append(el('div', { class: 'decide coach' }, el('b', { textContent: 'コーチより' }), txt(row.coach_comment)));
   if (row.decisions) wrap.append(el('div', { class: 'decide' }, el('b', { textContent: '決まったこと' }), txt(row.decisions)));
   c.append(wrap); return c;
 }
@@ -443,7 +443,7 @@ function testGroups(rows, sec) {
   });
 }
 
-// ---------- お知らせ(監督 → チーム) ----------
+// ---------- お知らせ(コーチ → チーム) ----------
 const visibleTo = (a) => isCoach() || !a.team_ids?.length || a.team_ids.includes(state.me.team_id);
 const recipientsOf = (a) => members().filter((p) => (!a.team_ids?.length || a.team_ids.includes(p.team_id)));
 function noticeCard(a, reads, unread, sec) {
@@ -467,7 +467,7 @@ function noticeCardBase(a, reads, unread, sec) {
     const un = rcp.filter((p) => !done.has(p.id));
     c.append(el('details', { class: 'reads' }, el('summary', { textContent: `既読 ${rcp.length - un.length}/${rcp.length}` + (un.length ? `(未読 ${un.length}人)` : ' ✓') }),
       un.length ? el('div', {}, el('b', { class: 'muted', textContent: '未読: ' }), un.map((p) => chip(p.name))) : null));
-  } else c.append(el('div', { class: 'muted', style: 'margin-top:8px;font-size:12px', textContent: '開くと既読になり、監督が確認できます' }));
+  } else c.append(el('div', { class: 'muted', style: 'margin-top:8px;font-size:12px', textContent: '開くと既読になり、コーチが確認できます' }));
   return c;
 }
 async function loadNotices() {
@@ -518,7 +518,7 @@ function askQuestion(qr, onAnswer) {
   box.append(chip(qr.level, qr.level === 'ルール' ? '' : 'ball'), el('p', { class: 'pre qtext', textContent: qr.question }), ...btns);
   return box;
 }
-// 監督のホーム: 声をかけたほうがよい人・確認が必要なことを、人の名前つきで並べる
+// コーチのホーム: 声をかけたほうがよい人・確認が必要なことを、人の名前つきで並べる
 function coachChecks(nt, at, events, notes, goals, matches) {
   const players = members(), today = todayJst(), rows = [];
   const names = (ps) => (ps.length > 8 ? [...ps.slice(0, 8).map((p) => chip(p.name)), chip(`他${ps.length - 8}人`)] : ps.map((p) => chip(p.name)));
@@ -548,7 +548,7 @@ async function viewHome(main) {
     shown.forEach((a) => main.append(noticeCard(a, nt.reads, nt.unread.has(a.id), null)));
     markRead(nt, shown);
   }
-  if (isCoach()) main.append(el('h2', { class: 'sec', textContent: '監督のチェック' }), coachChecks(nt, at.data || [], (e.data || []).filter(visibleTo), nts.data || [], gls.data || [], matches));
+  if (isCoach()) main.append(el('h2', { class: 'sec', textContent: 'コーチのチェック' }), coachChecks(nt, at.data || [], (e.data || []).filter(visibleTo), nts.data || [], gls.data || [], matches));
   const mine = matches.filter((x) => x.player_id === state.me.id), personal = mine.length > 0, s = stats(personal ? mine : matches);
   main.append(el('div', { class: 'hero' }, el('small', { textContent: personal ? 'あなたの戦績' : 'チームの戦績' }),
     el('h2', { textContent: `${state.me.name}さん、おつかれさま` }),
@@ -590,15 +590,15 @@ async function viewPlayers(main, sec) {
   const { data } = await q('matches', 'played_on', false);
   if (isCoach()) main.append(el('div', { class: 'actions', style: 'margin-top:8px;flex-wrap:wrap' },
     el('button', { class: 'btn ball', type: 'button', textContent: '＋ 選手を追加(コード発行)', onclick: () => openAddPlayer('player') }),
-    el('button', { class: 'btn', type: 'button', textContent: '＋ 監督を追加', onclick: () => openAddPlayer('coach') })));
+    el('button', { class: 'btn', type: 'button', textContent: '＋ コーチを追加', onclick: () => openAddPlayer('coach') })));
   const list = members().sort((a, b) => (a.rank_order ?? 1e9) - (b.rank_order ?? 1e9));
   const groups = state.teams.map((t) => [t.name, list.filter((p) => p.team_id === t.id)]);
   const rest = list.filter((p) => !state.teams.some((t) => t.id === p.team_id));
   if (rest.length) groups.push(['チーム未設定', rest]);
   const coaches = state.players.filter((p) => p.role === 'coach' && p.active !== false);
-  if (isCoach() && coaches.length > 1) groups.unshift(['監督', coaches]);
+  if (isCoach() && coaches.length > 1) groups.unshift(['コーチ', coaches]);
   const gone = state.players.filter((p) => p.role !== 'coach' && p.active === false);
-  if (isCoach() && gone.length) groups.push(['退部した選手(監督だけに表示)', gone]);
+  if (isCoach() && gone.length) groups.push(['退部した選手(コーチだけに表示)', gone]);
   for (const [name, ps] of groups) if (ps.length) main.append(el('h2', { class: 'sec', textContent: name }), el('div', { class: 'grid' }, ps.map((p) => playerCard(p, data || [], sec))));
 }
 
@@ -609,7 +609,7 @@ async function viewRanking(main) {
     const name = prompt('チーム名'); if (!name) return;
     const { error } = await sb.from('teams').insert({ name }); if (error) alert('追加できませんでした'); else { await loadRefs(); render(); }
   } }) : null;
-  if (!list.length) { main.append(empty('🏆', 'まだランクが決まっていません。監督が設定します。'), addTeam, ...state.teams.map((t) => chip(t.name))); return; }
+  if (!list.length) { main.append(empty('🏆', 'まだランクが決まっていません。コーチが設定します。'), addTeam, ...state.teams.map((t) => chip(t.name))); return; }
   const pod = list.slice(0, 3), order = [pod[1], pod[0], pod[2]].filter(Boolean);
   main.append(el('div', { class: 'podium' }, order.map((p) => {
     const place = pod.indexOf(p) + 1;
@@ -671,12 +671,12 @@ async function viewList(main, key, sec) {
   const [col, asc] = sec.order;
   const { data, error } = await q(sec.table, col, asc), rows = visibleRows(sec, data || []);
   if (error) main.append(el('p', { class: 'msg', textContent: '読み込めませんでした' }));
-  if (sec.private) main.append(el('p', { class: 'muted', textContent: isCoach() ? '選手が書いた内容は、本人と監督だけが見られます。' : '自分と監督だけが見られます。ほかの選手には見えません。' }));
+  if (sec.private) main.append(el('p', { class: 'muted', textContent: isCoach() ? '選手が書いた内容は、本人とコーチだけが見られます。' : '自分とコーチだけが見られます。ほかの選手には見えません。' }));
   if (!rows.length) { main.append(empty(sec.icon || '🎾', canAdd(sec) ? 'まだありません。右下のボタンから追加できます。' : 'まだありません。')); return; }
   rows.forEach((r) => main.append(genericCard(key, r, sec)));
 }
 
-// アカウント(監督): 自分のパスワードを決める・変える。最初の仮のパスワードは、ここで自分のものに変える
+// アカウント(コーチ): 自分のパスワードを決める・変える。最初の仮のパスワードは、ここで自分のものに変える
 function viewAccount(main) {
   const f1 = passwordField('pw1', 'new-password'), f2 = passwordField('pw2', 'new-password'), pw1 = f1.input, pw2 = f2.input;
   const msg = el('p', { class: 'msg' }), ok = el('p', { class: 'muted', style: 'color:var(--win);font-weight:700' });
@@ -714,7 +714,7 @@ async function render() {
     return el('a', { href: '#' + id, class: id === tab ? 'on' : '' }, el('span', { class: 'ic' }, svg), txt(label));
   }));
   const main = el('div');
-  if (sec?.coachOnly && !isCoach()) main.append(empty('🔒', '監督だけが使えます。'));
+  if (sec?.coachOnly && !isCoach()) main.append(empty('🔒', 'コーチだけが使えます。'));
   else if (key === 'home') await viewHome(main); else if (key === 'menu') viewMenu(main); else if (key === 'ranking') await viewRanking(main);
   else if (key === 'matches') await viewMatches(main, sec); else if (key === 'players') await viewPlayers(main, sec);
   else if (key === 'announcements') await viewAnnouncements(main, sec); else if (key === 'events') await viewEvents(main, sec);
@@ -731,7 +731,7 @@ async function start() {
   state.session = data.session;
   if (!state.session) return showLogin();
   await loadRefs();
-  if (!state.me) return showLogin('プロフィールが見つかりません。監督に連絡してください。');
+  if (!state.me) return showLogin('プロフィールが見つかりません。コーチに連絡してください。');
   $('nav').hidden = false; $('logout').hidden = false;
   render();
 }
