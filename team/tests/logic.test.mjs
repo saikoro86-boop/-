@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-const { groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab } = createRequire(import.meta.url)('../web/logic.js');
+const { isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab } = createRequire(import.meta.url)('../web/logic.js');
 
 test('スコアの表記を半角にそろえる', () => {
   assert.equal(normalizeScore('６－４、３ー６  7-5'), '6-4, 3-6 7-5');
@@ -200,4 +200,10 @@ test('試合を大会ごとにまとめる(新しい大会が上・勝敗を数�
   assert.deepEqual(g.map((x) => x.name), ['B大会', 'A大会', 'その他']);
   assert.deepEqual([g[1].w, g[1].l], [1, 1]);
   assert.deepEqual(g[1].matches.map((m) => m.id), [2, 1]); // 同じ日は id の新しい順
+});
+
+test('仮の日付の試合は見分けられる', () => {
+  assert.equal(isTentativeDate({ memo: '日付は仮(大会初日)。要確認' }), true);
+  assert.equal(isTentativeDate({ memo: '' }), false);
+  assert.equal(isTentativeDate({}), false);
 });

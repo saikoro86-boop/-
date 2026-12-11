@@ -487,13 +487,14 @@ function fileBox(path) {
 }
 function matchCard(m, sec, inTournament) {
   const p = playerOf(m.player_id), partner = playerOf(m.partner_id), cls = m.result === '勝' ? 'w' : m.result === '負' ? 'l' : '';
-  const where = [m.opponent_school, inTournament ? null : m.tournament].filter(Boolean).join(' ・ '); // 大会ごとの見出しの下では、大会名を繰り返さない
+  const when = window.TeamLogic.isTentativeDate(m) ? null : fmtDate(m.played_on); // 仮の日付は出さない
+  const where = [when, inTournament ? null : m.tournament].filter(Boolean).join(' ・ '); // 大会ごとの見出しの下では、大会名を繰り返さない
   const tags = [m.match_type === 'ダブルス' ? 'ダブルス' : null, m.format, m.slot].filter(Boolean);
   return el('div', { class: 'card match ' + cls }, el('span', { class: 'stripe' }),
     el('span', { class: 'badge', textContent: m.result === '引分' ? '△' : m.result || '–' }),
     el('div', { class: 'match-body' },
-      el('div', { class: 'muted', textContent: fmtDate(m.played_on) + (where ? ' ・ ' + where : '') }),
-      el('h3', { textContent: 'vs ' + m.opponent }),
+      where ? el('div', { class: 'muted', textContent: where }) : null,
+      el('h3', { textContent: 'vs ' + m.opponent + (m.opponent_school ? `(${m.opponent_school})` : '') }),
       m.score ? el('div', { class: 'score', textContent: m.score }) : null,
       tags.length ? el('div', {}, tags.map((t) => chip(t))) : null,
       p ? el('div', { class: 'pl' }, avatar(p, 'sm'), partner ? [avatar(partner, 'sm'), txt(`${p.name}・${partner.name}`)] : txt(p.name)) : null,
