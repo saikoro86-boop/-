@@ -87,7 +87,7 @@ const TABS = [
   ['menu', 'メニュー', 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z'],
 ];
 
-const state = { me: null, players: [], teams: [], filter: 'all', token: 0, quiz: null };
+const state = { me: null, players: [], teams: [], filter: 'all', token: 0, quiz: null, shown: null };
 const role = () => state.me?.role;
 const isCoach = () => role() === 'coach';
 const canAdd = (sec) => !!sec && !sec.noAdd && (!sec.add || sec.add.includes(role()));
@@ -157,6 +157,7 @@ const visibleRows = (sec, rows) => {
 
 // ---------- ログイン(監督が渡した個人コード) ----------
 function showLogin(message) {
+  state.shown = null;
   $('nav').hidden = true; $('logout').hidden = true; $('fab').hidden = true; $('title').textContent = '';
   const code = el('input', { type: 'text', id: 'code', placeholder: '監督からもらったコード', autocomplete: 'off', autocapitalize: 'characters', maxLength: 24, spellcheck: false, lang: 'en', inputMode: 'text' });
   const msg = el('p', { class: 'msg', textContent: message || '' });
@@ -348,7 +349,8 @@ function genericCard(key, row, sec) {
   }
   const lead = key === 'news' || key === 'videos' ? link(row.url, t) : null;
   const when = row.noted_on || row.held_on || (row.created_at || '').slice(0, 10);
-  const owner = key === 'goals' && isCoach() ? playerOf(row.player_id) : null;
+  // 監督には、誰の分かを出す(目標は player_id、ノートは書いた人)
+  const owner = !isCoach() ? null : key === 'goals' ? playerOf(row.player_id) : key === 'notes' ? playerOf(row.created_by) : null;
   const wrap = el('div', { class: 'cards-pad' }, when ? el('div', { class: 'muted', textContent: fmtDate(when) }) : null,
     lead ? el('h3', {}, lead) : el('h3', { textContent: key === 'goals' ? `${(row.month || '').replace('-', '年')}月の目標` : t }));
   if (owner) wrap.append(el('div', { class: 'pl' }, avatar(owner, 'sm'), txt(owner.name)));
@@ -386,6 +388,16 @@ function testGroups(rows, sec) {
 const visibleTo = (a) => isCoach() || !a.team_ids?.length || a.team_ids.includes(state.me.team_id);
 const recipientsOf = (a) => members().filter((p) => (!a.team_ids?.length || a.team_ids.includes(p.team_id)));
 function noticeCard(a, reads, unread, sec) {
+  const card = noticeCardBase(a, reads, unread, sec);
+  if (!sec) { // ホームのカード: 押すとお知らせの一覧へ(本文中のリンクを押したときは、そのリンクを優先)
+    card.style.cursor = 'pointer'; card.tabIndex = 0; card.setAttribute('role', 'link');
+    const go = () => { location.hash = '#announcements'; };
+    card.addEventListener('click', (e) => { if (!e.target.closest('a, button, summary')) go(); });
+    card.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+  }
+  return card;
+}
+function noticeCardBase(a, reads, unread, sec) {
   const to = a.team_ids?.length ? a.team_ids.map(teamName).join('・') : '全員';
   const c = el('div', { class: 'card notice' + (a.pinned ? ' pin' : '') }, editBtn(sec, a),
     el('div', { class: 'cards-pad' }, a.pinned ? chip('📌 固定', 'ball') : null, unread ? chip('NEW', 'new') : null, chip('宛先: ' + to),
@@ -404,9 +416,12 @@ async function loadNotices() {
   const list = (a.data || []).filter(visibleTo).sort((x, y) => (y.pinned ? 1 : 0) - (x.pinned ? 1 : 0)), reads = r.data || [];
   const mine = new Set(reads.filter((x) => x.player_id === state.me.id).map((x) => x.announcement_id));
   const unread = new Set(isCoach() ? [] : list.filter((x) => !mine.has(x.id)).map((x) => x.id));
-  // 表示した時点で自動的に既読にする(ボタンは不要)
-  if (unread.size) Promise.all([...unread].map((id) => sb.from('announcement_reads').insert({ announcement_id: id, player_id: state.me.id })));
   return { list, reads, unread };
+}
+// 表示したお知らせだけを、自動で既読にする(ボタンは不要)。ホームは2件しか出さないので、出した2件だけ
+function markRead(nt, shown) {
+  const ids = shown.map((a) => a.id).filter((id) => nt.unread.has(id));
+  if (ids.length) Promise.all(ids.map((id) => sb.from('announcement_reads').insert({ announcement_id: id, player_id: state.me.id })));
 }
 
 // ---------- 出欠 ----------
@@ -470,7 +485,9 @@ async function viewHome(main) {
   const matches = m.data || [], today = todayJst();
   if (nt.list.length) {
     main.append(el('h2', { class: 'sec' }, txt('お知らせ'), el('a', { href: '#announcements', textContent: 'すべて →' })));
-    nt.list.slice(0, 2).forEach((a) => main.append(noticeCard(a, nt.reads, nt.unread.has(a.id), null)));
+    const shown = nt.list.slice(0, 2);
+    shown.forEach((a) => main.append(noticeCard(a, nt.reads, nt.unread.has(a.id), null)));
+    markRead(nt, shown);
   }
   if (isCoach()) main.append(el('h2', { class: 'sec', textContent: '監督のチェック' }), coachChecks(nt, at.data || [], (e.data || []).filter(visibleTo), nts.data || [], gls.data || [], matches));
   const mine = matches.filter((x) => x.player_id === state.me.id), personal = mine.length > 0, s = stats(personal ? mine : matches);
@@ -554,6 +571,7 @@ async function viewAnnouncements(main, sec) {
   const nt = await loadNotices();
   if (!nt.list.length) { main.append(empty('📣', 'お知らせはまだありません。')); return; }
   nt.list.forEach((a) => main.append(noticeCard(a, nt.reads, nt.unread.has(a.id), sec)));
+  markRead(nt, nt.list);
 }
 
 async function viewEvents(main, sec) {
@@ -608,6 +626,8 @@ async function loadRefs() {
 
 async function render() {
   const key = location.hash.slice(1) || 'home', token = ++state.token;
+  // 別の画面に移るときは、新しい内容が届くまで、前の画面の中身を残さない(同じ画面の更新では、ちらつかせない)
+  if (state.shown !== key) $('main').replaceChildren(el('p', { class: 'muted', textContent: '読み込み中…' }));
   const sec = SECTIONS[key], tab = TABS.find((t) => t[0] === key)?.[0] || (MENU.includes(key) ? 'menu' : 'home');
   $('title').textContent = key === 'home' ? 'HOME' : key === 'menu' ? 'MENU' : key === 'ranking' ? 'RANKING' : sec?.label || '';
   $('navin').replaceChildren(...TABS.map(([id, label, d]) => {
@@ -623,7 +643,7 @@ async function render() {
   if (token !== state.token) return; // 画面を移動した後の古い結果は捨てる
   const fabSec = key === 'home' ? (canAdd(SECTIONS.matches) ? SECTIONS.matches : null) : canAdd(sec) ? sec : null;
   $('fab').hidden = !fabSec || !!state.quiz; if (fabSec) { $('fab').textContent = fabSec.fab; $('fab').onclick = () => openSheet(fabSec); }
-  $('main').replaceChildren(main);
+  $('main').replaceChildren(main); state.shown = key;
 }
 
 async function start() {
