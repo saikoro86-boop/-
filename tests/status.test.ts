@@ -45,3 +45,29 @@ test("長い制限の記号(学校体育施設の団体限定など)は「利用
   const r = kashikanFacilityState([court("市内の（学校体育施設）新たな地域クラブ、（学校体育施設）青少年団体のみ")], ["●"]);
   assert.deepEqual(r, { state: "closed", label: "利用者を限定した枠" });
 });
+
+test("貸館方式: コートが0件なら判定なし。記号の前後の空白は無視し、○の表記ゆれ(◯・全角)も空きとして扱う", () => {
+  assert.equal(kashikanFacilityState([], ["●"]), undefined);
+  assert.equal(kashikanFacilityState([court(" ○ ")], [])?.state, "open");
+  assert.equal(kashikanFacilityState([court("◯")], [])?.state, "open");
+  assert.equal(kashikanFacilityState([court("○", "×")], [])?.state, "open"); // 他のコートが×でも、○が1つあれば open
+});
+
+test("貸館方式: 記号の長さの境目は10文字。「のみ」で終わる短い記号も、利用者を限定した枠", () => {
+  assert.deepEqual(kashikanFacilityState([court("あいうえおかきくけこ")], []), { state: "closed", label: "あいうえおかきくけこ" }); // 10文字ちょうど
+  assert.deepEqual(kashikanFacilityState([court("あいうえおかきくけこさ")], []), { state: "closed", label: "利用者を限定した枠" }); // 11文字
+  assert.deepEqual(kashikanFacilityState([court("団体のみ")], []), { state: "closed", label: "利用者を限定した枠" });
+});
+
+test("奈良スーパーアプリ: 最初の日・最後の日ちょうどは、枠がなくても休館日など。空きがあれば範囲外でも open", () => {
+  const r = { firstSlot: "2026-11-24", lastSlot: "2026-11-30" };
+  assert.deepEqual(nsaDayState({ hasOpen: false, hasSlots: false, date: "2026-11-24", ...r }), { state: "closed", label: "休館日など" });
+  assert.deepEqual(nsaDayState({ hasOpen: false, hasSlots: false, date: "2026-11-30", ...r }), { state: "closed", label: "休館日など" });
+  assert.deepEqual(nsaDayState({ hasOpen: true, hasSlots: true, date: "2026-12-05", ...r }), { state: "open" });
+});
+
+test("mergeStates: 同じ状態どうし・順番を入れ替えても同じ結果", () => {
+  assert.equal(mergeStates("closed", "closed"), "closed");
+  assert.equal(mergeStates("unpub", "closed"), "closed");
+  assert.equal(mergeStates("open", "unpub"), "open");
+});
