@@ -222,7 +222,28 @@
     const m = u.pathname.match(/^\/(?:shorts|embed|live|v)\/([^/?]+)/);
     return m ? ok(m[1]) : null;
   }
-  const api = { youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, RESULTS, MATCH_TYPES, FORMATS, SLOTS, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab };
+  // カレンダー用: 'YYYY-MM' の月を、日曜はじまりの週ごとの配列にする(月の外の日は null)
+  function monthGrid(ym) {
+    const [y, m] = ym.split('-').map(Number), first = new Date(Date.UTC(y, m - 1, 1)), days = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const cells = Array(first.getUTCDay()).fill(null);
+    for (let d = 1; d <= days; d++) cells.push(`${ym}-${String(d).padStart(2, '0')}`);
+    while (cells.length % 7) cells.push(null);
+    const weeks = []; for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
+    return weeks;
+  }
+  // 月を前後にずらす('2026-12', 1 → '2027-01')
+  function shiftMonth(ym, delta) {
+    const [y, m] = ym.split('-').map(Number), d = new Date(Date.UTC(y, m - 1 + delta, 1));
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+  }
+  // 予定を日付ごとにまとめる(日付なしは除く。同じ日は、大会が先)
+  function eventsByDate(events) {
+    const map = new Map();
+    for (const e of events || []) { if (!e.starts_on) continue; if (!map.has(e.starts_on)) map.set(e.starts_on, []); map.get(e.starts_on).push(e); }
+    for (const list of map.values()) list.sort((a, b) => (b.kind === '大会') - (a.kind === '大会') || a.id - b.id);
+    return map;
+  }
+  const api = { monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, RESULTS, MATCH_TYPES, FORMATS, SLOTS, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TeamLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

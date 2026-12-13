@@ -800,11 +800,42 @@ async function viewAnnouncements(main, sec) {
   markRead(nt, nt.list);
 }
 
+// 予定: 月のカレンダー(練習と大会の点つき)。日を押すと、その日の予定と出欠が下に出る。「リスト」で全部の一覧に切り替え
 async function viewEvents(main, sec) {
   const [{ data }, at] = await Promise.all([q('events', 'starts_on', true), sb.from('attendance').select('*')]);
-  const rows = data || [];
+  const rows = data || [], L = window.TeamLogic, today = todayJst();
+  const cal = state.cal || (state.cal = { ym: today.slice(0, 7), day: today, list: false });
+  const card = (r) => { const c = genericCard('events', r, sec), a = attendanceBlock(r, at.data || []); if (a) c.querySelector('.cards-pad').append(a); return c; };
+  const rerender = () => render();
+  main.append(el('div', { class: 'chips' },
+    el('button', { class: 'pill' + (cal.list ? '' : ' on'), type: 'button', textContent: 'カレンダー', onclick: () => { cal.list = false; rerender(); } }),
+    el('button', { class: 'pill' + (cal.list ? ' on' : ''), type: 'button', textContent: 'リスト', onclick: () => { cal.list = true; rerender(); } })));
   if (!rows.length) { main.append(empty('📅', 'まだ予定がありません。')); return; }
-  rows.forEach((r) => { const c = genericCard('events', r, sec), a = attendanceBlock(r, at.data || []); if (a) c.querySelector('.cards-pad').append(a); main.append(c); });
+  if (cal.list) { rows.forEach((r) => main.append(card(r))); return; }
+  const byDate = L.eventsByDate(rows), [y, m] = cal.ym.split('-').map(Number);
+  main.append(el('div', { class: 'cal-head' },
+    el('button', { class: 'pill', type: 'button', ariaLabel: '前の月', textContent: '‹', onclick: () => { cal.ym = L.shiftMonth(cal.ym, -1); cal.day = null; rerender(); } }),
+    el('b', { textContent: `${y}年${m}月` }),
+    el('button', { class: 'pill', type: 'button', ariaLabel: '次の月', textContent: '›', onclick: () => { cal.ym = L.shiftMonth(cal.ym, 1); cal.day = null; rerender(); } }),
+    cal.ym !== today.slice(0, 7) || cal.day !== today ? el('button', { class: 'pill', type: 'button', textContent: '今日', onclick: () => { cal.ym = today.slice(0, 7); cal.day = today; rerender(); } }) : null));
+  const grid = el('div', { class: 'cal' }, [...'日月火水木金土'].map((w) => el('div', { class: 'cal-w', textContent: w })));
+  for (const week of L.monthGrid(cal.ym)) for (const day of week) {
+    if (!day) { grid.append(el('div', { class: 'cal-x' })); continue; }
+    const evs = byDate.get(day) || [];
+    grid.append(el('button', { class: 'cal-d' + (day === today ? ' today' : '') + (day === cal.day ? ' sel' : ''), type: 'button', ariaLabel: `${fmtDate(day)} 予定${evs.length}件`, onclick: () => { cal.day = day; rerender(); } },
+      el('span', { textContent: Number(day.slice(8)) }),
+      el('span', { class: 'dots' }, evs.slice(0, 3).map((e) => el('i', { class: e.kind === '大会' ? 'g' : 'p' })))));
+  }
+  main.append(grid, el('p', { class: 'cal-key muted' }, el('i', { class: 'p' }), txt('練習  '), el('i', { class: 'g' }), txt('大会')));
+  if (cal.day) {
+    main.append(el('h2', { class: 'sec' }, txt(fmtDate(cal.day))));
+    const evs = byDate.get(cal.day) || [];
+    if (evs.length) evs.forEach((r) => main.append(card(r))); else main.append(el('p', { class: 'muted', textContent: 'この日の予定はありません。' }));
+  } else {
+    const inMonth = rows.filter((r) => r.starts_on && r.starts_on.startsWith(cal.ym));
+    main.append(el('h2', { class: 'sec' }, txt('この月の予定')));
+    if (inMonth.length) inMonth.forEach((r) => main.append(card(r))); else main.append(el('p', { class: 'muted', textContent: 'この月の予定はありません。' }));
+  }
 }
 
 // テスト: 画面で解答して自動採点。簡単=ルール、難しい=シチュエーション

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-const { youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab } = createRequire(import.meta.url)('../web/logic.js');
+const { monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab } = createRequire(import.meta.url)('../web/logic.js');
 
 test('スコアの表記を半角にそろえる', () => {
   assert.equal(normalizeScore('６－４、３ー６  7-5'), '6-4, 3-6 7-5');
@@ -221,4 +221,18 @@ test('YouTube のリンクから動画IDを取り出す(YouTube 以外は null)'
   assert.equal(youtubeId('https://www.youtube.com/watch?v=short'), null);
   assert.equal(youtubeId('javascript:alert(1)'), null);
   assert.equal(youtubeId(''), null);
+});
+
+test('カレンダー: 月の週割り・月の移動・日ごとの予定', () => {
+  const w = monthGrid('2026-12'); // 2026-12-01 は火曜
+  assert.equal(w.length, 5);
+  assert.deepEqual(w[0].slice(0, 3), [null, null, '2026-12-01']);
+  assert.equal(w[4][4], '2026-12-31'); // 木曜
+  assert.ok(w.every((x) => x.length === 7));
+  assert.equal(monthGrid('2026-02').length, 4); // 2026年2月は日曜はじまりの28日
+  assert.equal(shiftMonth('2026-12', 1), '2027-01');
+  assert.equal(shiftMonth('2026-01', -1), '2025-12');
+  const m = eventsByDate([{ id: 2, starts_on: '2026-12-20', kind: '練習' }, { id: 1, starts_on: '2026-12-20', kind: '大会' }, { id: 3, starts_on: null, kind: '練習' }]);
+  assert.deepEqual(m.get('2026-12-20').map((e) => e.id), [1, 2]);
+  assert.equal(m.size, 1);
 });
