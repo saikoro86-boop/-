@@ -53,10 +53,11 @@ const SECTIONS = {
     { key: 'url', label: 'URL', type: 'url' },
     { key: 'source', label: '出どころ', type: 'text' },
     { key: 'memo', label: 'ひとこと', type: 'textarea' }] },
-  videos: { label: '動画', table: 'videos', title: 'title', order: ['created_at', false], approval: true, icon: '🎬', hint: '参考になる動画', fab: '＋ 動画を追加', fields: [
+  videos: { label: '動画', table: 'videos', title: 'title', order: ['created_at', false], approval: true, icon: '🎬', hint: '練習動画・参考動画', fab: '＋ 動画を追加', fields: [
     { key: 'title', label: 'タイトル', type: 'text', required: true },
-    { key: 'url', label: 'URL', type: 'url' },
-    { key: 'tags', label: 'タグ(例: サーブ, バックハンド)', type: 'text' },
+    { key: 'url', label: 'YouTube のリンク(「限定公開」で上げたもの)', type: 'url' },
+    { key: 'recorded_on', label: '撮影日', type: 'date' },
+    { key: 'tags', label: 'タグ(例: サーブ, 長瀬, 試合)', type: 'text' },
     { key: 'memo', label: 'ポイント', type: 'textarea' }] },
   notes: { label: 'テニスノート', table: 'notes', title: 'title', order: ['noted_on', false], private: true, icon: '📝', hint: '自分とコーチだけ', fab: '＋ ノートを書く', fields: [
     { key: 'noted_on', label: '日付', type: 'date' },
@@ -510,6 +511,17 @@ function playerCard(p, ms, sec) {
     s.n ? el('a', { class: 'rec rec-link', href: '#matches', onclick: () => { state.filter = p.id; } }, txt(`${s.w}勝${s.l}敗 `), el('i', { textContent: s.rate + '%  試合を見る ›' })) : el('div', { class: 'muted', textContent: '試合の記録なし' }),
     p.bio ? el('div', { class: 'clamp', textContent: p.bio }) : null);
 }
+// 動画: 最初はサムネイルだけ(通信を減らす)。押すとその場で再生する
+function videoBox(id, title) {
+  const box = el('div', { class: 'vid' });
+  const btn = el('button', { class: 'vid-play', type: 'button', ariaLabel: title + ' を再生' },
+    el('img', { src: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`, alt: '', loading: 'lazy' }), el('span', { class: 'vid-icon', textContent: '▶' }));
+  btn.onclick = () => {
+    const f = el('iframe', { src: `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0&playsinline=1`, title, allow: 'autoplay; fullscreen; picture-in-picture', allowFullscreen: true });
+    box.replaceChildren(f);
+  };
+  box.append(btn); return box;
+}
 function genericCard(key, row, sec) {
   const c = el('div', { class: 'card' }, editBtn(sec, row));
   const t = String(row[SECTIONS[key]?.title] ?? row.title ?? '');
@@ -528,13 +540,15 @@ function genericCard(key, row, sec) {
       row.explanation ? el('p', { class: 'pre muted', textContent: '解説: ' + row.explanation }) : null));
     return c;
   }
-  const lead = key === 'news' || key === 'videos' ? link(row.url, t) : null;
-  const when = row.noted_on || row.held_on || (row.created_at || '').slice(0, 10);
+  const vid = key === 'videos' ? window.TeamLogic.youtubeId(row.url) : null; // YouTube なら、この画面の中で再生する
+  const lead = key === 'news' || (key === 'videos' && !vid) ? link(row.url, t) : null;
+  const when = row.recorded_on || row.noted_on || row.held_on || (row.created_at || '').slice(0, 10);
   // コーチには、誰の分かを出す(目標は player_id、ノートは書いた人)
   const owner = !isCoach() ? null : key === 'goals' ? playerOf(row.player_id) : key === 'notes' ? playerOf(row.created_by) : null;
   const wrap = el('div', { class: 'cards-pad' }, when ? el('div', { class: 'muted', textContent: fmtDate(when) }) : null,
     lead ? el('h3', {}, lead) : el('h3', { textContent: key === 'goals' ? `${(row.month || '').replace('-', '年')}月の目標` : t }));
   if (owner) wrap.append(el('div', { class: 'pl' }, avatar(owner, 'sm'), txt(owner.name)));
+  if (vid) wrap.append(videoBox(vid, t), link(row.url, 'YouTube で開く'));
   if (sec?.approval && !row.approved) {
     wrap.prepend(chip(isCoach() ? '承認待ち' : '承認待ち(コーチが確認中)', 'new'));
     if (isCoach()) wrap.append(el('div', { class: 'actions' },

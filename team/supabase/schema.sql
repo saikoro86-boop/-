@@ -366,3 +366,6 @@ grant all on public.result_sources to service_role;
 insert into storage.buckets (id, name, public) values ('results','results',false) on conflict (id) do nothing;
 create policy results_read on storage.objects for select to authenticated using (bucket_id = 'results' and public.is_coach());
 create policy results_delete on storage.objects for delete to authenticated using (bucket_id = 'results' and public.is_coach());
+
+-- 動画: 撮影日(練習動画の日付)
+alter table videos add column if not exists recorded_on date;

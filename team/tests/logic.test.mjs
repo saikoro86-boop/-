@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-const { isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab } = createRequire(import.meta.url)('../web/logic.js');
+const { youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab } = createRequire(import.meta.url)('../web/logic.js');
 
 test('スコアの表記を半角にそろえる', () => {
   assert.equal(normalizeScore('６－４、３ー６  7-5'), '6-4, 3-6 7-5');
@@ -208,4 +208,17 @@ test('仮の日付の試合は見分けられる', () => {
   assert.equal(isTentativeDate({ memo: '日付は大会要項より。' }), false);
   assert.equal(isTentativeDate({ memo: '' }), false);
   assert.equal(isTentativeDate({}), false);
+});
+
+test('YouTube のリンクから動画IDを取り出す(YouTube 以外は null)', () => {
+  const id = 'dQw4w9WgXcQ';
+  assert.equal(youtubeId('https://www.youtube.com/watch?v=' + id + '&t=30s'), id);
+  assert.equal(youtubeId('https://youtu.be/' + id + '?si=abc'), id);
+  assert.equal(youtubeId('https://m.youtube.com/shorts/' + id), id);
+  assert.equal(youtubeId('https://www.youtube.com/live/' + id), id);
+  assert.equal(youtubeId('https://www.youtube.com/embed/' + id), id);
+  assert.equal(youtubeId('https://example.com/watch?v=' + id), null);
+  assert.equal(youtubeId('https://www.youtube.com/watch?v=short'), null);
+  assert.equal(youtubeId('javascript:alert(1)'), null);
+  assert.equal(youtubeId(''), null);
 });

@@ -227,3 +227,8 @@ details.tour .tn { min-width: 0; overflow-wrap: anywhere; } details.tour .tr { f
 
 .src { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0 10px; }
 .src .pill { text-decoration: none; min-height: 36px; display: inline-flex; align-items: center; }
+
+.vid { position: relative; aspect-ratio: 16 / 9; margin: 8px -56px 8px 0; border-radius: 12px; overflow: hidden; background: #000; }
+.vid img, .vid iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; object-fit: cover; }
+.vid-play { position: absolute; inset: 0; width: 100%; padding: 0; border: 0; background: none; cursor: pointer; }
+.vid-icon { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 56px; height: 56px; border-radius: 50%; background: rgba(0, 0, 0, .65); color: #fff; font-size: 24px; line-height: 56px; text-align: center; }
