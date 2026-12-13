@@ -248,3 +248,8 @@ details.tour .tn { min-width: 0; overflow-wrap: anywhere; } details.tour .tr { f
 .dots i.g, .cal-key i.g { background: #f0a020; }
 .cal-key { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; font-size: 12px; }
 .dots i.c, .cal-key i.c { background: var(--draw); }
+
+.att-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; }
+.att-main { min-width: 0; }
+.att-rate { font: 800 22px var(--font-d); color: var(--win); flex: none; }
+.att-rate.low { color: var(--lose); }

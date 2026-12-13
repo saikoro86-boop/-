@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-const { monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab } = createRequire(import.meta.url)('../web/logic.js');
+const { attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab } = createRequire(import.meta.url)('../web/logic.js');
 
 test('スコアの表記を半角にそろえる', () => {
   assert.equal(normalizeScore('６－４、３ー６  7-5'), '6-4, 3-6 7-5');
@@ -235,4 +235,16 @@ test('カレンダー: 月の週割り・月の移動・日ごとの予定', () 
   const m = eventsByDate([{ id: 2, starts_on: '2026-12-20', kind: '練習' }, { id: 1, starts_on: '2026-12-20', kind: '大会' }, { id: 3, starts_on: null, kind: '練習' }]);
   assert.deepEqual(m.get('2026-12-20').map((e) => e.id), [1, 2]);
   assert.equal(m.size, 1);
+});
+
+test('出欠のまとめ: 対象の予定だけを数え、出席率を出す', () => {
+  const ev = [
+    { id: 1, starts_on: '2026-12-01', team_ids: [] }, { id: 2, starts_on: '2026-12-05', team_ids: [6] }, { id: 3, starts_on: '2026-12-08', team_ids: [7] },
+    { id: 4, starts_on: '2026-12-09', coach_only: true }, { id: 5, starts_on: '2027-01-01', team_ids: [] }, { id: 6, starts_on: '2026-11-20', team_ids: [] }];
+  const at = [{ event_id: 1, player_id: 'a', status: 'yes' }, { event_id: 2, player_id: 'a', status: 'late' }, { event_id: 1, player_id: 'b', status: 'no' }];
+  const r = attendanceSummary(ev, at, [{ id: 'a', name: '高木', team_id: 6 }, { id: 'b', name: '長瀬', team_id: 7 }], '2026-12-10', '2026-12');
+  assert.deepEqual([r[0].n, r[0].yes, r[0].late, r[0].none, r[0].rate], [2, 1, 1, 0, 100]); // 予定3(1年のみ)と、コーチだけ・未来・先月は数えない
+  assert.deepEqual([r[1].n, r[1].no, r[1].none, r[1].rate], [2, 1, 1, 0]);
+  assert.equal(attendanceSummary(ev, at, [{ id: 'a', team_id: 6 }], '2026-12-10', '2026-10')[0].rate, null);
+  assert.equal(attendanceSummary(ev, at, [{ id: 'a', team_id: 6 }], '2026-12-10')[0].n, 3); // 月を決めないと、先月ぶんも入る
 });

@@ -243,7 +243,18 @@
     for (const list of map.values()) list.sort((a, b) => (b.kind === '大会') - (a.kind === '大会') || a.id - b.id);
     return map;
   }
-  const api = { monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, RESULTS, MATCH_TYPES, FORMATS, SLOTS, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab };
+  // 出欠のまとめ: 選手ごとに、対象の予定(今日まで・コーチだけの予定は除く・ym があればその月)のうち、行く/遅れる/行けない/未回答を数える。
+  // 出席率 = (行く + 遅れる) / 対象の予定の数。回答ベースで、実際に来たかの記録ではない。対象が0なら rate は null
+  function attendanceSummary(events, attendance, players, today, ym) {
+    const evs = (events || []).filter((e) => e.starts_on && e.starts_on <= today && !e.coach_only && (!ym || e.starts_on.startsWith(ym)));
+    return (players || []).map((p) => {
+      const mine = evs.filter((e) => !(e.team_ids && e.team_ids.length) || e.team_ids.includes(p.team_id));
+      const c = { yes: 0, late: 0, no: 0, none: 0 };
+      for (const e of mine) { const a = (attendance || []).find((x) => x.event_id === e.id && x.player_id === p.id); c[a && c[a.status] !== undefined ? a.status : 'none']++; }
+      return { id: p.id, name: p.name, team_id: p.team_id, n: mine.length, ...c, rate: mine.length ? Math.round(((c.yes + c.late) / mine.length) * 100) : null };
+    });
+  }
+  const api = { attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, RESULTS, MATCH_TYPES, FORMATS, SLOTS, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TeamLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

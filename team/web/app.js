@@ -806,12 +806,15 @@ async function viewEvents(main, sec) {
   const [{ data }, at] = await Promise.all([q('events', 'starts_on', true), sb.from('attendance').select('*')]);
   const rows = data || [], L = window.TeamLogic, today = todayJst();
   const cal = state.cal || (state.cal = { ym: today.slice(0, 7), day: today, list: false });
+  if (cal.list !== true && cal.list !== 'sum') cal.list = false;
   const card = (r) => { const c = genericCard('events', r, sec), a = r.coach_only ? null : attendanceBlock(r, at.data || []); if (a) c.querySelector('.cards-pad').append(a); return c; }; // コーチだけの予定に、出欠はいらない
   const rerender = () => render();
   main.append(el('div', { class: 'chips' },
     el('button', { class: 'pill' + (cal.list ? '' : ' on'), type: 'button', textContent: 'カレンダー', onclick: () => { cal.list = false; rerender(); } }),
-    el('button', { class: 'pill' + (cal.list ? ' on' : ''), type: 'button', textContent: 'リスト', onclick: () => { cal.list = true; rerender(); } })));
+    el('button', { class: 'pill' + (cal.list === true ? ' on' : ''), type: 'button', textContent: 'リスト', onclick: () => { cal.list = true; rerender(); } }),
+    isCoach() ? el('button', { class: 'pill' + (cal.list === 'sum' ? ' on' : ''), type: 'button', textContent: '出欠まとめ', onclick: () => { cal.list = 'sum'; rerender(); } }) : null));
   if (!rows.length) { main.append(empty('📅', 'まだ予定がありません。')); return; }
+  if (cal.list === 'sum' && isCoach()) { attendanceSummaryView(main, rows, at.data || [], cal); return; }
   if (cal.list) { rows.forEach((r) => main.append(card(r))); return; }
   const byDate = L.eventsByDate(rows), [y, m] = cal.ym.split('-').map(Number);
   main.append(el('div', { class: 'cal-head' },
@@ -836,6 +839,28 @@ async function viewEvents(main, sec) {
     const inMonth = rows.filter((r) => r.starts_on && r.starts_on.startsWith(cal.ym));
     main.append(el('h2', { class: 'sec' }, txt('この月の予定')));
     if (inMonth.length) inMonth.forEach((r) => main.append(card(r))); else main.append(el('p', { class: 'muted', textContent: 'この月の予定はありません。' }));
+  }
+}
+
+// 出欠まとめ(コーチ): 月ごと・選手ごとに、回答の数と出席率(行く+遅れる)を出す。実際に来たかの記録ではなく、回答ベース
+function attendanceSummaryView(main, events, att, cal) {
+  const L = window.TeamLogic, [y, m] = cal.ym.split('-').map(Number);
+  main.append(el('div', { class: 'cal-head' },
+    el('button', { class: 'pill', type: 'button', ariaLabel: '前の月', textContent: '‹', onclick: () => { cal.ym = L.shiftMonth(cal.ym, -1); render(); } }),
+    el('b', { textContent: `${y}年${m}月` }),
+    el('button', { class: 'pill', type: 'button', ariaLabel: '次の月', textContent: '›', onclick: () => { cal.ym = L.shiftMonth(cal.ym, 1); render(); } })));
+  const rows = L.attendanceSummary(events, att, members(), todayJst(), cal.ym);
+  const n = Math.max(0, ...rows.map((r) => r.n));
+  main.append(el('p', { class: 'muted', textContent: n ? `この月の、今日までの予定: ${n}件(選手ごとに、対象の予定だけを数えます)。出席率は、「行く」「遅れる」と答えた割合です。` : 'この月は、今日までの予定がありません。' }));
+  if (!n) return;
+  const groups = state.teams.map((t) => [t.name, rows.filter((r) => r.team_id === t.id)]);
+  const rest = rows.filter((r) => !state.teams.some((t) => t.id === r.team_id)); if (rest.length) groups.push(['チーム未設定', rest]);
+  for (const [name, list] of groups) {
+    if (!list.length) continue;
+    main.append(el('h2', { class: 'sec' }, txt(name)));
+    list.sort((a, b) => (a.rate ?? 101) - (b.rate ?? 101) || a.name.localeCompare(b.name, 'ja')).forEach((r) => main.append(el('div', { class: 'card att-row' },
+      el('div', { class: 'att-main' }, el('b', { textContent: r.name }), el('div', { class: 'muted', textContent: r.n ? `行く${r.yes} ・ 遅れる${r.late} ・ 行けない${r.no} ・ 未回答${r.none}` : '対象の予定なし' })),
+      el('div', { class: 'att-rate' + (r.rate != null && r.rate < 50 ? ' low' : ''), textContent: r.rate == null ? '–' : r.rate + '%' }))));
   }
 }
 
