@@ -369,3 +369,8 @@ create policy results_delete on storage.objects for delete to authenticated usin
 
 -- 動画: 撮影日(練習動画の日付)
 alter table videos add column if not exists recorded_on date;
+
+-- 予定: コーチだけに見える予定(打ち合わせなど)。選手には、データベースの側で見えなくする
+alter table events add column if not exists coach_only boolean not null default false;
+drop policy if exists events_read on events;
+create policy events_read on events for select to authenticated using (not coach_only or is_coach());

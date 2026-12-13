@@ -44,7 +44,8 @@ const SECTIONS = {
     { key: 'title', label: '予定の名前', type: 'text', required: true },
     { key: 'kind', label: '種類', type: 'select', options: ['練習', '大会'] },
     { key: 'starts_on', label: '日付', type: 'date' },
-    { key: 'team_ids', label: '出欠の対象チーム(選ばないと全員。予定は全員に見えます)', type: 'teams' },
+    { key: 'coach_only', label: 'コーチだけに見せる(打ち合わせなど。選手には見えません)', type: 'bool' },
+    { key: 'team_ids', label: '出欠の対象チーム(選ばないと全員。コーチだけの予定でなければ、予定は全員に見えます)', type: 'teams' },
     { key: 'place', label: '場所', type: 'text' },
     { key: 'url', label: 'URL', type: 'url' },
     { key: 'memo', label: 'メモ', type: 'textarea' }] },
@@ -529,7 +530,7 @@ function genericCard(key, row, sec) {
     const d = row.starts_on ? new Date(row.starts_on + 'T00:00:00Z') : null;
     c.classList.add('flex');
     c.append(el('div', { class: 'date' }, el('b', { textContent: d ? d.getUTCDate() : '–' }), el('span', { textContent: d ? `${d.getUTCMonth() + 1}月` : '未定' })),
-      el('div', { class: 'cards-pad' }, row.kind ? chip(row.kind, row.kind === '大会' ? 'ball' : '') : null, chip('対象: ' + (row.team_ids?.length ? row.team_ids.map(teamName).join('・') : '全員')), el('h3', { textContent: t }), row.place ? el('div', { class: 'muted', textContent: '📍 ' + row.place }) : null,
+      el('div', { class: 'cards-pad' }, row.coach_only ? chip('🔒 コーチだけ', 'new') : null, row.kind ? chip(row.kind, row.kind === '大会' ? 'ball' : '') : null, row.coach_only ? null : chip('対象: ' + (row.team_ids?.length ? row.team_ids.map(teamName).join('・') : '全員')), el('h3', { textContent: t }), row.place ? el('div', { class: 'muted', textContent: '📍 ' + row.place }) : null,
         row.memo ? el('p', { class: 'pre muted', textContent: row.memo }) : null, link(row.url, '詳しいページを開く')));
     return c;
   }
@@ -622,7 +623,7 @@ function markRead(nt, shown) {
 // ---------- 出欠 ----------
 const ATT = [['yes', '行く'], ['late', '遅れる'], ['no', '行けない']];
 function attendanceBlock(ev, att) {
-  if (ev.starts_on && ev.starts_on < todayJst()) return null;
+  if (ev.coach_only || (ev.starts_on && ev.starts_on < todayJst())) return null; // コーチだけの予定に、出欠はいらない
   const rows = att.filter((a) => a.event_id === ev.id);
   if (isCoach()) {
     const players = recipientsOf(ev), by = (s) => players.filter((p) => rows.some((r) => r.player_id === p.id && r.status === s));
@@ -805,7 +806,7 @@ async function viewEvents(main, sec) {
   const [{ data }, at] = await Promise.all([q('events', 'starts_on', true), sb.from('attendance').select('*')]);
   const rows = data || [], L = window.TeamLogic, today = todayJst();
   const cal = state.cal || (state.cal = { ym: today.slice(0, 7), day: today, list: false });
-  const card = (r) => { const c = genericCard('events', r, sec), a = attendanceBlock(r, at.data || []); if (a) c.querySelector('.cards-pad').append(a); return c; };
+  const card = (r) => { const c = genericCard('events', r, sec), a = r.coach_only ? null : attendanceBlock(r, at.data || []); if (a) c.querySelector('.cards-pad').append(a); return c; }; // コーチだけの予定に、出欠はいらない
   const rerender = () => render();
   main.append(el('div', { class: 'chips' },
     el('button', { class: 'pill' + (cal.list ? '' : ' on'), type: 'button', textContent: 'カレンダー', onclick: () => { cal.list = false; rerender(); } }),
@@ -824,9 +825,9 @@ async function viewEvents(main, sec) {
     const evs = byDate.get(day) || [];
     grid.append(el('button', { class: 'cal-d' + (day === today ? ' today' : '') + (day === cal.day ? ' sel' : ''), type: 'button', ariaLabel: `${fmtDate(day)} 予定${evs.length}件`, onclick: () => { cal.day = day; rerender(); } },
       el('span', { textContent: Number(day.slice(8)) }),
-      el('span', { class: 'dots' }, evs.slice(0, 3).map((e) => el('i', { class: e.kind === '大会' ? 'g' : 'p' })))));
+      el('span', { class: 'dots' }, evs.slice(0, 3).map((e) => el('i', { class: e.coach_only ? 'c' : e.kind === '大会' ? 'g' : 'p' })))));
   }
-  main.append(grid, el('p', { class: 'cal-key muted' }, el('i', { class: 'p' }), txt('練習  '), el('i', { class: 'g' }), txt('大会')));
+  main.append(grid, el('p', { class: 'cal-key muted' }, el('i', { class: 'p' }), txt('練習  '), el('i', { class: 'g' }), txt('大会  '), ...(isCoach() ? [el('i', { class: 'c' }), txt('コーチだけ')] : [])));
   if (cal.day) {
     main.append(el('h2', { class: 'sec' }, txt(fmtDate(cal.day))));
     const evs = byDate.get(cal.day) || [];
