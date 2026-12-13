@@ -70,3 +70,25 @@ test("BlockCounter: 断られた応答が2回続いたら「やめる」。間�
   assert.equal(c.failed(new Error("timeout")), false); // 通信の失敗は、断られたのとは違う
   assert.equal(c.failed(new HttpError("u", 403)), false);
 });
+
+test("withRetry: 待ち時間は、1回目の失敗のあと base、2回目のあと base×2(先方に負荷をかけない)", async () => {
+  const waits: number[] = [];
+  const realSetTimeout = global.setTimeout;
+  global.setTimeout = ((fn: () => void, ms?: number) => { waits.push(ms ?? 0); return realSetTimeout(fn, 0); }) as typeof setTimeout;
+  const quiet = console.error; console.error = () => {};
+  try {
+    await assert.rejects(withRetry("t", async () => { throw new Error("だめ"); }, 3, 2000), /だめ/);
+  } finally { global.setTimeout = realSetTimeout; console.error = quiet; }
+  assert.deepEqual(waits, [2000, 4000]); // 最後の失敗のあとは、待たずに投げる
+});
+
+test("fetchChecked: 渡した method・headers をそのまま fetch に渡す", async () => {
+  let seen: RequestInit | undefined;
+  global.fetch = (async (_u: unknown, init?: RequestInit) => { seen = init; return new Response("ok"); }) as typeof fetch;
+  try {
+    await fetchChecked("https://example.test/p", { method: "POST", headers: { "user-agent": "x" } });
+    assert.equal(seen?.method, "POST");
+    assert.deepEqual(seen?.headers, { "user-agent": "x" });
+    assert.ok(seen?.signal, "時間制限の signal が付く");
+  } finally { restore(); }
+});
