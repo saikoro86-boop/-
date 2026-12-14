@@ -1,4 +1,4 @@
-// 監督だけが使える選手・監督の管理。選手は「個人コード」、監督は「メールアドレス+パスワード」で入る。
+// 監督だけが使える選手・監督の管理。選手は「個人コード」、監督は「メールアドレス+パスワード」(メールなしの監督は、選手と同じ個人コード)で入る。
 // 追加(選手: コード発行 / 監督: 仮のパスワード発行)・再発行(コード / パスワード)・退部。
 // 呼び出した人が監督かどうかは、ここで必ず確かめる(画面の制限には頼らない)。
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
@@ -38,8 +38,16 @@ Deno.serve(async (req) => {
       // 監督を増やすときは role に 'coach' を渡す(監督だけがこの処理を呼べる)。それ以外は、必ず選手
       const role = body.role === 'coach' ? 'coach' : 'player';
       if (role === 'coach') {
-        // 監督: メールアドレス+仮のパスワード。メールは送らない(email_confirm: true)。本人が、入ったあとに自分のパスワードへ変える
+        // 監督: メールアドレスがあれば「メールアドレス+仮のパスワード」。メールは送らない(email_confirm: true)。本人が、入ったあとに自分のパスワードへ変える
+        // メールアドレスが空なら、選手と同じ「個人コード」で入る監督にする(LINE などでコードだけ渡せる)
         const email = String(body.email ?? '').trim().toLowerCase();
+        if (!email) {
+          const { data: made, error: madeError } = await admin.auth.admin.createUser({ email: `${crypto.randomUUID()}@lta.invalid`, email_confirm: true, user_metadata: { name } });
+          if (madeError || !made.user) throw madeError ?? new Error('createUser failed');
+          const { error: roleError } = await admin.from('profiles').update({ role: 'coach' }).eq('id', made.user.id);
+          if (roleError) throw roleError;
+          return json({ id: made.user.id, code: await issue(made.user.id) });
+        }
         if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json({ error: 'email_required' }, 400);
         const password = newPassword();
         const { data: made, error: madeError } = await admin.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { name } });
@@ -67,6 +75,9 @@ Deno.serve(async (req) => {
     if (action === 'reissue') {
       // 監督: 新しい仮のパスワードに変える(忘れたとき用)。選手: 新しいコード
       if (target.role === 'coach') {
+        // メールアドレスなし(見せかけのアドレス)の監督は、コードで入るので、新しいコードを出す
+        const { data: u } = await admin.auth.admin.getUserById(playerId);
+        if (u.user?.email?.endsWith('@lta.invalid')) return json({ code: await issue(playerId) });
         const password = newPassword();
         const { error: pwError } = await admin.auth.admin.updateUserById(playerId, { password });
         if (pwError) throw pwError;

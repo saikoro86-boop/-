@@ -457,13 +457,14 @@ function openAddPlayer(role = 'player') {
   const name = el('input', { type: 'text', id: 'np-name', required: true });
   const team = el('select', { id: 'np-team' }, el('option', { value: '', textContent: '—' }), state.teams.map((t) => el('option', { value: t.id, textContent: t.name })));
   const msg = el('p', { class: 'msg' }), form = el('form');
-  const emailIn = el('input', { type: 'email', id: 'np-email', required: true, placeholder: 'ログインに使うメールアドレス', autocomplete: 'off' });
+  const emailIn = el('input', { type: 'email', id: 'np-email', placeholder: '空欄でもOK(その場合はコードで入ります)', autocomplete: 'off' });
   form.append(el('label', { htmlFor: 'np-name', textContent: '名前' }), name,
-    ...(role === 'coach' ? [el('label', { htmlFor: 'np-email', textContent: 'メールアドレス(メールは送りません。ログインの名前として使います)' }), emailIn] : [el('label', { htmlFor: 'np-team', textContent: 'チーム' }), team]),
-    msg, el('div', { class: 'actions' }, el('button', { class: 'btn ball', type: 'submit', textContent: role === 'coach' ? '仮のパスワードを発行する' : 'コードを発行する' })));
+    ...(role === 'coach' ? [el('label', { htmlFor: 'np-email', textContent: 'メールアドレス(なくてもOK。メールは送りません。空欄だと、選手と同じ個人コードで入れます)' }), emailIn] : [el('label', { htmlFor: 'np-team', textContent: 'チーム' }), team]),
+    msg, el('div', { class: 'actions' }, el('button', { class: 'btn ball', type: 'submit', textContent: role === 'coach' ? '登録する' : 'コードを発行する' })));
   form.addEventListener('submit', async (e) => {
     e.preventDefault(); msg.textContent = '作成中…';
     const { data, error } = await sb.functions.invoke('player-admin', { body: { action: 'create', role, name: name.value.trim(), email: role === 'coach' ? emailIn.value.trim() : undefined, team_id: role === 'coach' ? null : team.value ? Number(team.value) : null } });
+    if (role === 'coach' && data?.code) { await loadRefs(); showCode(name.value.trim(), data.code); return; } // メールなし: 個人コード
     if (role === 'coach') {
       if (!data?.password) { const why = await error?.context?.json?.().catch(() => null); msg.textContent = why?.error === 'email_exists' ? 'そのメールアドレスは、すでに使われています' : 'メールアドレスの形を確認してください'; return; }
       await loadRefs(); showCredentials(name.value.trim(), data.email, data.password); return;
