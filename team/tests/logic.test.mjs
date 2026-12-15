@@ -48,16 +48,17 @@ test('1行のチェック: 日付・選手・相手が必須', () => {
 });
 
 test('空の行は、直前の日付と大会名を引き継ぐ', () => {
-  assert.deepEqual(blankMatchRow('2026-12-11'), { played_on: '2026-12-11', match_type: 'シングルス', player_id: '', partner_id: '', opponent: '', opponent_school: '', format: '', slot: '', tournament: '', score: '', result: '', memo: '' });
-  const r = blankMatchRow('2026-12-11', { played_on: '2026-12-05', tournament: '秋季大会', opponent_school: 'A中', format: '団体戦', opponent: '誰か', score: '6-4', match_type: 'ダブルス', partner_id: 'u2' });
-  assert.equal(r.played_on, '2026-12-05'); assert.equal(r.tournament, '秋季大会'); assert.equal(r.opponent_school, 'A中'); assert.equal(r.format, '団体戦');
+  assert.deepEqual(blankMatchRow('2026-12-11'), { played_on: '2026-12-11', match_type: 'シングルス', player_id: '', partner_id: '', opponent: '', opponent_school: '', format: '', slot: '', tournament: '', score: '', result: '', memo: '', practice: false });
+  const r = blankMatchRow('2026-12-11', { played_on: '2026-12-05', tournament: '秋季大会', opponent_school: 'A中', format: '団体戦', opponent: '誰か', score: '6-4', match_type: 'ダブルス', partner_id: 'u2', practice: true });
+  assert.equal(r.played_on, '2026-12-05'); assert.equal(r.tournament, '秋季大会'); assert.equal(r.opponent_school, 'A中'); assert.equal(r.format, '団体戦'); assert.equal(r.practice, true, '練習試合かどうかは引き継ぐ');
   assert.equal(r.match_type, 'シングルス', '種別とペアは引き継がない'); assert.equal(r.partner_id, '');
   assert.equal(r.opponent, '', '相手・スコアは引き継がない'); assert.equal(r.score, '');
 });
 
 test('保存用の形: 空白を除き、空の欄は null、スコアは半角', () => {
   const p = toMatchPayload({ played_on: '2026-12-11', player_id: 'u1', opponent: '  木村  ', tournament: ' ', score: '６－４、３－６', result: '', memo: '' });
-  assert.deepEqual(p, { played_on: '2026-12-11', match_type: 'シングルス', player_id: 'u1', partner_id: null, opponent: '木村', opponent_school: null, format: null, slot: null, tournament: null, score: '6-4, 3-6', result: null, memo: null });
+  assert.deepEqual(p, { played_on: '2026-12-11', match_type: 'シングルス', player_id: 'u1', partner_id: null, opponent: '木村', opponent_school: null, format: null, slot: null, tournament: null, score: '6-4, 3-6', result: null, memo: null, practice: false });
+  assert.equal(toMatchPayload({ played_on: '2026-12-11', player_id: 'u1', opponent: '木村', practice: true }).practice, true, '練習試合のフラグが保存される');
 });
 
 test('ダブルス: ペアが必須で、自分自身は不可。シングルスでは、ペアを付けない', () => {

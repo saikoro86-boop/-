@@ -119,6 +119,8 @@ alter table matches drop constraint if exists matches_slot_check;
 alter table matches add constraint matches_slot_check check (slot is null or slot in ('S1', 'S2', 'S3', 'D1', 'D2'));
 alter table matches drop constraint if exists matches_partner_check;
 alter table matches add constraint matches_partner_check check (partner_id is null or (match_type = 'ダブルス' and partner_id is distinct from player_id));
+-- 公式戦か練習試合か(既定は公式戦)。一覧では両方合わせて出すが、選手ごとの戦績は分けて見せる
+alter table matches add column if not exists practice boolean not null default false;
 alter table matches enable row level security;
 drop policy if exists matches_read on matches;
 create policy matches_read on matches for select to authenticated using (true);

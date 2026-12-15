@@ -34,6 +34,7 @@ const SECTIONS = {
     { key: 'tournament', label: '大会・試合名', type: 'text' },
     { key: 'score', label: 'スコア(例: 6-4, 3-6, 7-5)', type: 'text' },
     { key: 'result', label: '結果', type: 'select', options: ['勝', '負', '引分'] },
+    { key: 'practice', label: '練習試合(チェックなしは公式戦)', type: 'bool' },
     { key: 'memo', label: '反省・メモ', type: 'textarea' },
     { key: 'file_path', label: '画像・ファイル(スコア表の写真など)', type: 'file' }] },
   announcements: { label: 'お知らせ', table: 'announcements', title: 'body', order: ['created_at', false], add: ['coach'], icon: '📣', hint: 'コーチからの連絡', fab: '＋ お知らせを送る', fields: [
@@ -389,6 +390,8 @@ function openBatchMatches() {
       // スコアを入れて、勝敗がまだ空なら、勝敗を提案する(直せる)
       score.addEventListener('change', () => { r.score = L.normalizeScore(score.value); score.value = r.score; const g = L.guessResult(r.score); if (!r.result && g) { r.result = g; result.value = g; } touch(); });
       const miss = (k, extra = '') => (bad.includes(k) ? 'miss ' : '') + extra;
+      const practice = el('input', { type: 'checkbox', checked: !!r.practice });
+      practice.addEventListener('change', () => { r.practice = practice.checked; touch(); });
       card.append(
         field('日付', mk('played_on', 'date'), miss('played_on')), field('対戦校', mk('opponent_school', 'text', { autocomplete: 'off' })),
         field('種別', type, miss('match_type')), field('区分', pick('format', L.FORMATS.map((x) => [x, x]), '—'), miss('format')),
@@ -396,6 +399,7 @@ function openBatchMatches() {
         field('相手(ペアは「・」でつなぐ)', mk('opponent', 'text', { placeholder: '相手の名前', autocomplete: 'off' }), miss('opponent', 'full')),
         field('スコア(自分 - 相手)', score), field('結果', result),
         field('何番手(団体戦)', pick('slot', L.SLOTS.map((x) => [x, x]), '—'), miss('slot')), field('大会・試合名', mk('tournament', 'text', { autocomplete: 'off' })),
+        el('label', { class: 'check' }, practice, txt('練習試合')),
         field('メモ', mk('memo', 'text', { autocomplete: 'off' }), 'full'),
         (r._warn && r._warn.length) || r._src ? el('div', { class: 'import-note full' }, r._src ? el('div', { class: 'muted', textContent: 'シートの名前: ' + r._src }) : null, ...(r._warn || []).map((w) => el('div', { class: 'warn', textContent: '⚠ ' + w }))) : null,
         el('div', { class: 'batch-actions full' },
@@ -436,11 +440,12 @@ function openImportMatches() {
   const date = el('input', { type: 'date', id: 'imp-date', value: todayJst() });
   const school = el('input', { type: 'text', id: 'imp-school', placeholder: '貼ると、自動で入ります(直せます)', autocomplete: 'off' });
   const paste = el('textarea', { id: 'imp-text', placeholder: 'ここに貼り付け', style: 'min-height:160px;font-size:13px' });
+  const practice = el('input', { type: 'checkbox', id: 'imp-practice' });
   const msg = el('p', { class: 'msg' });
   paste.addEventListener('input', () => { if (!school.value.trim()) { const { school: s } = L.parseNotebookTab(paste.value, { members: [], date: date.value }); if (s) school.value = s; } });
   const go = el('button', { class: 'btn ball', type: 'button', textContent: '下書きにする', onclick: () => {
     if (!paste.value.trim()) { msg.textContent = 'シートの表を、貼り付けてください'; return; }
-    const out = L.parseNotebookTab(paste.value, { members: ps, date: date.value, school: school.value });
+    const out = L.parseNotebookTab(paste.value, { members: ps, date: date.value, school: school.value, practice: practice.checked });
     if (!out.rows.length) { msg.textContent = '試合が見つかりませんでした。試合の日のタブを、全部選んでコピーして、貼り付けてください'; return; }
     const add = out.rows.filter((r) => r._warn.length || L.validateMatchRow(r).length).length;
     saveDraft([...(loadDraft() || []), ...out.rows]); // いまの下書きの後ろに足す
@@ -450,6 +455,7 @@ function openImportMatches() {
   showSheet('シートから取り込み',
     el('p', { class: 'muted', textContent: ps.length ? '1. スプレッドシートで、試合の日のタブを開く。 2. 全部を選んでコピーする(Ctrl+A → Ctrl+C)。 3. 下に貼り付ける。' : '先に、選手を追加してください。取り込んだ名前を、登録した選手と結びつけるために、必要です。' }),
     el('label', { htmlFor: 'imp-date', textContent: '試合の日' }), date, el('label', { htmlFor: 'imp-school', textContent: '対戦校' }), school,
+    el('label', { class: 'check' }, practice, txt('練習試合として取り込む(チェックなしは公式戦)')),
     el('label', { htmlFor: 'imp-text', textContent: '貼り付け' }), paste, msg, el('div', { class: 'actions' }, go));
 }
 
@@ -493,7 +499,7 @@ function matchCard(m, sec, inTournament) {
   const p = playerOf(m.player_id), partner = playerOf(m.partner_id), cls = m.result === '勝' ? 'w' : m.result === '負' ? 'l' : '';
   const when = window.TeamLogic.isTentativeDate(m) ? null : fmtDate(m.played_on); // 仮の日付は出さない
   const where = [when, inTournament ? null : m.tournament].filter(Boolean).join(' ・ '); // 大会ごとの見出しの下では、大会名を繰り返さない
-  const tags = [m.match_type === 'ダブルス' ? 'ダブルス' : null, m.format, m.slot].filter(Boolean);
+  const tags = [m.practice ? '練習試合' : null, m.match_type === 'ダブルス' ? 'ダブルス' : null, m.format, m.slot].filter(Boolean);
   return el('div', { class: 'card match ' + cls }, el('span', { class: 'stripe' }),
     el('span', { class: 'badge', textContent: m.result === '引分' ? '△' : m.result || '–' }),
     el('div', { class: 'match-body' },
@@ -506,13 +512,20 @@ function matchCard(m, sec, inTournament) {
     editBtn(sec, m));
 }
 function playerCard(p, ms, sec) {
-  const s = stats(ms.filter((m) => involves(m, p.id)));
+  const mine = ms.filter((m) => involves(m, p.id)), s = stats(mine);
   return el('div', { class: 'card' }, editBtn(sec, p), avatar(p, 'lg'), el('h3', { textContent: p.name }),
     p.rank_label && p.role !== 'coach' ? el('span', { class: 'rank', textContent: p.rank_label }) : null,
     p.role === 'recorder' ? chip('記録係', 'ball') : null,
     p.team_id ? el('div', { class: 'muted', textContent: teamName(p.team_id) }) : null,
-    s.n ? el('a', { class: 'rec rec-link', href: '#matches', onclick: () => { state.filter = p.id; } }, txt(`${s.w}勝${s.l}敗 `), el('i', { textContent: s.rate + '%  試合を見る ›' })) : el('div', { class: 'muted', textContent: '試合の記録なし' }),
+    s.n ? el('button', { class: 'rec rec-link', type: 'button', onclick: () => showPlayerStats(p, mine) }, txt(`${s.w}勝${s.l}敗 `), el('i', { textContent: s.rate + '%  くわしく ›' })) : el('div', { class: 'muted', textContent: '試合の記録なし' }),
     p.bio ? el('div', { class: 'clamp', textContent: p.bio }) : null);
+}
+// 選手の戦績を、公式戦・練習試合に分けて見せる(一覧では両方合わせて出すので、ここで初めて分かれる)
+function showPlayerStats(p, mine) {
+  const row = (label, list) => { const s = stats(list); return el('div', { class: 'card' }, el('b', { textContent: label }),
+    s.n ? el('div', { class: 'rec', style: 'margin-top:4px' }, txt(`${s.w}勝${s.l}敗(${s.rate}%) `), s.form.length ? dots(s.form) : null) : el('div', { class: 'muted', textContent: '記録なし' })); };
+  showSheet(p.name + 'さんの戦績', row('公式戦', mine.filter((m) => !m.practice)), row('練習試合', mine.filter((m) => m.practice)),
+    el('div', { class: 'actions' }, el('button', { class: 'btn ball', type: 'button', textContent: 'すべての試合を見る', onclick: () => { state.filter = p.id; closeSheet(); location.hash = '#matches'; } })));
 }
 // 動画: 最初はサムネイルだけ(通信を減らす)。押すとその場で再生する
 function videoBox(id, title) {
@@ -956,7 +969,7 @@ function viewAccount(main) {
 
 // ---------- 全体 ----------
 async function loadRefs() {
-  const [p, t] = await Promise.all([sb.from('profiles').select('*'), sb.from('teams').select('*').order('name')]);
+  const [p, t] = await Promise.all([sb.from('profiles').select('*'), sb.from('teams').select('*').order('id')]); // 作った順(2年→1年の順で作ったので、2年が上に出る)
   state.players = p.data || []; state.teams = t.data || [];
   state.me = state.players.find((x) => x.id === state.session.user.id) || null;
 }

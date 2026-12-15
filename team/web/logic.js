@@ -61,7 +61,7 @@
   function blankMatchRow(today, prev) {
     return {
       played_on: prev?.played_on || today, match_type: 'シングルス', player_id: '', partner_id: '', opponent: '', opponent_school: prev?.opponent_school || '',
-      format: prev?.format || '', slot: '', tournament: prev?.tournament || '', score: '', result: '', memo: '',
+      format: prev?.format || '', slot: '', tournament: prev?.tournament || '', score: '', result: '', memo: '', practice: prev?.practice || false,
     };
   }
 
@@ -82,6 +82,7 @@
       score: clean(normalizeScore(row.score)),
       result: clean(row.result),
       memo: clean(row.memo),
+      practice: !!row.practice,
     };
   }
 
@@ -139,7 +140,7 @@
   const isDash = (c) => /^[-‐‑–—−ー]$/.test(c || '');
 
   // 1つのタブを読む。opts: { members: [{id, name}], date: 'YYYY-MM-DD', school: '対戦校(空なら表から読む)' }
-  // 返す: { rows, school, skipped }。rows は、画面の「下書きの行」の形(_warn に、確認してほしい点)
+  // 返す: { rows, school, skipped }。rows は、画面の「下書きの行」の形(_warn に、確認してほしい点)。opts.practice が true なら、取り込んだ行をすべて「練習試合」にする
   function parseNotebookTab(text, opts = {}) {
     const grid = parseTable(text).map((r) => r.map((c) => String(c ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim()));
     // 対戦校: 「トータルの戦績」の次の行の、自校名の6つ右
@@ -184,7 +185,7 @@
         if (doubles && !b.id) warn.push(label(sides[1], b));
         rows.push({
           played_on: opts.date || '', match_type: doubles ? 'ダブルス' : 'シングルス', player_id: a.id, partner_id: doubles ? b.id : '',
-          opponent: cells[k + 3] || '', opponent_school: school, format: isTeam ? '団体戦' : '個人戦', slot, tournament: '', score, result, memo,
+          opponent: cells[k + 3] || '', opponent_school: school, format: isTeam ? '団体戦' : '個人戦', slot, tournament: '', score, result, memo, practice: !!opts.practice,
           _src: name, _warn: warn,
         });
       });
