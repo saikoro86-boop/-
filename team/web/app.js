@@ -243,7 +243,7 @@ function openSheet(sec, row) {
   const form = el('form'), inputs = {}, getters = {};
   for (const f of sec.fields) {
     if (f.coachOnly && !isCoach()) continue;
-    if (f.key === 'role' && row?.role === 'coach') continue;
+    if ((f.key === 'role' || f.key === 'rank_label' || f.key === 'rank_order') && row?.role === 'coach') continue; // コーチには、役割もランクもない
     const opts = (list, val, name, blank) => [blank === false ? null : el('option', { value: '', textContent: '—' }), list.map((x, i) => el('option', { value: val(x, i), textContent: name(x, i) }))];
     let input;
     if (f.type === 'textarea') input = el('textarea');
@@ -508,7 +508,7 @@ function matchCard(m, sec, inTournament) {
 function playerCard(p, ms, sec) {
   const s = stats(ms.filter((m) => involves(m, p.id)));
   return el('div', { class: 'card' }, editBtn(sec, p), avatar(p, 'lg'), el('h3', { textContent: p.name }),
-    p.rank_label ? el('span', { class: 'rank', textContent: p.rank_label }) : null,
+    p.rank_label && p.role !== 'coach' ? el('span', { class: 'rank', textContent: p.rank_label }) : null,
     p.role === 'recorder' ? chip('記録係', 'ball') : null,
     p.team_id ? el('div', { class: 'muted', textContent: teamName(p.team_id) }) : null,
     s.n ? el('a', { class: 'rec rec-link', href: '#matches', onclick: () => { state.filter = p.id; } }, txt(`${s.w}勝${s.l}敗 `), el('i', { textContent: s.rate + '%  試合を見る ›' })) : el('div', { class: 'muted', textContent: '試合の記録なし' }),
