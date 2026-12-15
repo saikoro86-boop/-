@@ -766,7 +766,7 @@ async function viewPlayers(main, sec) {
   const rest = list.filter((p) => !state.teams.some((t) => t.id === p.team_id));
   if (rest.length) groups.push(['チーム未設定', rest]);
   const coaches = state.players.filter((p) => p.role === 'coach' && p.active !== false);
-  if (isCoach() && coaches.length > 1) groups.unshift(['コーチ', coaches]);
+  if (isCoach() && coaches.length) groups.unshift(['コーチ', coaches]);
   const gone = state.players.filter((p) => p.role !== 'coach' && p.active === false);
   if (isCoach() && gone.length) groups.push(['退部した選手(コーチだけに表示)', gone]);
   for (const [name, ps] of groups) if (ps.length) main.append(el('h2', { class: 'sec', textContent: name }), el('div', { class: 'grid' }, ps.map((p) => playerCard(p, data || [], sec))));
