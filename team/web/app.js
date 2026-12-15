@@ -688,14 +688,6 @@ async function viewHome(main) {
     markRead(nt, shown);
   }
   if (isCoach()) main.append(el('h2', { class: 'sec', textContent: 'コーチのチェック' }), coachChecks(nt, at.data || [], (e.data || []).filter(visibleTo), nts.data || [], gls.data || [], matches));
-  const mine = matches.filter((x) => involves(x, state.me.id)), personal = mine.length > 0, s = stats(personal ? mine : matches);
-  main.append(el('div', { class: 'hero' }, el('small', { textContent: personal ? 'あなたの戦績' : 'チームの戦績' }),
-    el('h2', { textContent: `${state.me.name}さん、おつかれさま` }),
-    el('div', { class: 'hero-row' }, ring(s.rate),
-      el('div', {}, el('div', { class: 'hero-stats' },
-        el('div', {}, el('div', { class: 'big', textContent: s.w }), el('div', { class: 'big-l', textContent: '勝ち' })),
-        el('div', {}, el('div', { class: 'big', textContent: s.l }), el('div', { class: 'big-l', textContent: '負け' })),
-        el('div', {}, el('div', { class: 'big', textContent: s.n }), el('div', { class: 'big-l', textContent: '試合' }))), s.form.length ? dots(s.form) : null))));
   const pending = isCoach() ? [['news', 'ニュース', n.data], ['videos', '動画', vd.data]].map(([k, l, d]) => [k, l, (d || []).filter((x) => !x.approved).length]).filter((x) => x[2]) : [];
   if (pending.length) main.append(el('div', { class: 'card' }, el('b', { textContent: '承認待ちがあります' }), el('div', {}, pending.map(([k, l, c]) => el('a', { class: 'chip new', href: '#' + k, textContent: `${l} ${c}件` })))));
   const upcoming = (e.data || []).filter((x) => x.starts_on && x.starts_on >= today);
