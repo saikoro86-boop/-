@@ -254,7 +254,38 @@
       return { id: p.id, name: p.name, team_id: p.team_id, n: mine.length, ...c, rate: mine.length ? Math.round(((c.yes + c.late) / mine.length) * 100) : null };
     });
   }
-  const api = { attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, RESULTS, MATCH_TYPES, FORMATS, SLOTS, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab };
+  // コート空き(空き状況アプリの data2.json): 指定の日・エリアの空き枠を、施設 → コートごとにまとめる。連続する枠(9-10, 10-11)は1つにする
+  // 時刻は「時」の小数(9.5 = 9:30)。off は受付外(電話)の枠
+  function courtSlotsByFacility(d, date, site) {
+    const fac = new Map();
+    for (const [ci, start, end, off] of (d && d.byDate && d.byDate[date]) || []) {
+      const c = d.courts[ci];
+      if (!c || (site && c[0] !== site)) continue;
+      if (!fac.has(c[1])) fac.set(c[1], new Map());
+      const cm = fac.get(c[1]);
+      if (!cm.has(c[2])) cm.set(c[2], []);
+      cm.get(c[2]).push({ start, end, off: !!off });
+    }
+    return [...fac].map(([facility, cm]) => ({
+      facility,
+      courts: [...cm].map(([court, list]) => {
+        const spans = [];
+        for (const s of list.sort((a, b) => a.start - b.start)) {
+          const last = spans.filter((m) => m.off === s.off).pop();
+          if (last && s.start <= last.end) last.end = Math.max(last.end, s.end); else spans.push({ ...s });
+        }
+        return { court, spans: spans.sort((a, b) => a.start - b.start) };
+      }),
+    }));
+  }
+  // 「9:30」のような表示(9 → 9:00)
+  function courtTime(h) { const m = Math.round((h % 1) * 60); return Math.floor(h) + ':' + String(m).padStart(2, '0'); }
+  // データが古いか: 更新時刻から hours 時間(既定12)以上たっていれば true。読めない時刻も古い扱い
+  function isStaleData(updatedAt, nowMs, hours = 12) {
+    const t = Date.parse(updatedAt);
+    return !(t > 0) || nowMs - t >= hours * 3600 * 1000;
+  }
+  const api = { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, RESULTS, MATCH_TYPES, FORMATS, SLOTS, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TeamLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

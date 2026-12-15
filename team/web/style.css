@@ -253,3 +253,4 @@ details.tour .tn { min-width: 0; overflow-wrap: anywhere; } details.tour .tr { f
 .att-main { min-width: 0; }
 .att-rate { font: 800 22px var(--font-d); color: var(--win); flex: none; }
 .att-rate.low { color: var(--lose); }
+.warn-box { background: var(--card); border: 1px solid var(--lose); color: var(--lose); border-radius: 8px; padding: 8px 10px; font-weight: 700; font-size: 13px; }

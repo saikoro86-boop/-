@@ -807,13 +807,16 @@ async function viewEvents(main, sec) {
   const [{ data }, at] = await Promise.all([q('events', 'starts_on', true), sb.from('attendance').select('*')]);
   const rows = data || [], L = window.TeamLogic, today = todayJst();
   const cal = state.cal || (state.cal = { ym: today.slice(0, 7), day: today, list: false });
-  if (cal.list !== true && cal.list !== 'sum') cal.list = false;
+  if (cal.list !== true && cal.list !== 'sum' && cal.list !== 'courts') cal.list = false;
+  if (cal.list === 'courts' && !isCoach()) cal.list = false;
   const card = (r) => { const c = genericCard('events', r, sec), a = r.coach_only ? null : attendanceBlock(r, at.data || []); if (a) c.querySelector('.cards-pad').append(a); return c; }; // コーチだけの予定に、出欠はいらない
   const rerender = () => render();
   main.append(el('div', { class: 'chips' },
     el('button', { class: 'pill' + (cal.list ? '' : ' on'), type: 'button', textContent: 'カレンダー', onclick: () => { cal.list = false; rerender(); } }),
     el('button', { class: 'pill' + (cal.list === true ? ' on' : ''), type: 'button', textContent: 'リスト', onclick: () => { cal.list = true; rerender(); } }),
-    isCoach() ? el('button', { class: 'pill' + (cal.list === 'sum' ? ' on' : ''), type: 'button', textContent: '出欠まとめ', onclick: () => { cal.list = 'sum'; rerender(); } }) : null));
+    isCoach() ? el('button', { class: 'pill' + (cal.list === 'sum' ? ' on' : ''), type: 'button', textContent: '出欠まとめ', onclick: () => { cal.list = 'sum'; rerender(); } }) : null,
+    isCoach() ? el('button', { class: 'pill' + (cal.list === 'courts' ? ' on' : ''), type: 'button', textContent: 'コート空き', onclick: () => { cal.list = 'courts'; rerender(); } }) : null));
+  if (cal.list === 'courts') { await courtView(main, cal); return; }
   if (!rows.length) { main.append(empty('📅', 'まだ予定がありません。')); return; }
   if (cal.list === 'sum' && isCoach()) { attendanceSummaryView(main, rows, at.data || [], cal); return; }
   if (cal.list) { rows.forEach((r) => main.append(card(r))); return; }
@@ -841,6 +844,43 @@ async function viewEvents(main, sec) {
     main.append(el('h2', { class: 'sec' }, txt('この月の予定')));
     if (inMonth.length) inMonth.forEach((r) => main.append(card(r))); else main.append(el('p', { class: 'muted', textContent: 'この月の予定はありません。' }));
   }
+}
+
+// コート空き(コーチだけ): 空き状況アプリが公開している data2.json を読んで、日・エリアごとに出す。更新時刻と、古いときの警告つき
+// 注意: このデータは公開サイト上にあり、「コーチだけ」は表示を隠しているだけ(守っているのではない)
+async function courtView(main, cal) {
+  const L = window.TeamLogic, box = el('div');
+  main.append(box);
+  let d;
+  try {
+    const r = await fetch(window.TEAM_CONFIG.COURTS_URL + 'data2.json', { cache: 'no-cache' });
+    if (!r.ok) throw new Error(r.status);
+    d = await r.json();
+    if (d.v !== 2 || !d.byDate || !d.courts) throw new Error('format');
+  } catch { box.append(el('p', { class: 'muted', textContent: 'コートの空き状況を読み込めませんでした。しばらくしてからもう一度開いてください。' })); return; }
+  const st = cal.courts || (cal.courts = { site: '', date: null });
+  const dates = Object.keys(d.byDate).sort();
+  if (!dates.includes(st.date)) st.date = dates.find((x) => x >= todayJst()) || dates[0] || null;
+  if (st.site && !d.sites.includes(st.site)) st.site = '';
+  const stale = L.isStaleData(d.updatedAt, Date.now());
+  const when = new Date(d.updatedAt).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const draw = () => {
+    box.replaceChildren();
+    box.append(el('p', { class: stale ? 'warn-box' : 'muted', textContent: (stale ? '⚠ データが古いかもしれません。更新: ' : '更新: ') + when }));
+    const sel = el('select', { ariaLabel: 'エリア', onchange: (e) => { st.site = e.target.value; draw(); } }, el('option', { value: '', textContent: 'すべてのエリア' }), ...d.sites.map((s) => el('option', { value: s, textContent: s })));
+    sel.value = st.site;
+    box.append(sel);
+    box.append(el('div', { class: 'chips' }, dates.map((x) => el('button', { class: 'pill' + (x === st.date ? ' on' : ''), type: 'button', textContent: fmtDate(x), onclick: () => { st.date = x; draw(); } }))));
+    const facs = L.courtSlotsByFacility(d, st.date, st.site);
+    if (!facs.length) { box.append(el('p', { class: 'muted', textContent: 'この日の空きはありません。' })); return; }
+    for (const f of facs) {
+      const c = el('div', { class: 'card' }, el('div', { class: 'cards-pad' }, el('b', { textContent: f.facility })));
+      for (const ct of f.courts) c.querySelector('.cards-pad').append(el('p', { class: 'muted', textContent: ct.court + ': ' + ct.spans.map((s) => L.courtTime(s.start) + '〜' + L.courtTime(s.end) + (s.off ? '(☎)' : '')).join(' / ') }));
+      box.append(c);
+    }
+    box.append(el('p', { class: 'muted', textContent: '予約は各予約サイトから(☎は電話受付の枠)。詳しい案内は空き状況アプリで。' }));
+  };
+  draw();
 }
 
 // 出欠まとめ(コーチ): 月ごと・選手ごとに、回答の数と出席率(行く+遅れる)を出す。実際に来たかの記録ではなく、回答ベース

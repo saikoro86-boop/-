@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-const { attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab } = createRequire(import.meta.url)('../web/logic.js');
+const { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab } = createRequire(import.meta.url)('../web/logic.js');
 
 test('スコアの表記を半角にそろえる', () => {
   assert.equal(normalizeScore('６－４、３ー６  7-5'), '6-4, 3-6 7-5');
@@ -247,4 +247,20 @@ test('出欠のまとめ: 対象の予定だけを数え、出席率を出す', 
   assert.deepEqual([r[1].n, r[1].no, r[1].none, r[1].rate], [2, 1, 1, 0]);
   assert.equal(attendanceSummary(ev, at, [{ id: 'a', team_id: 6 }], '2026-12-10', '2026-10')[0].rate, null);
   assert.equal(attendanceSummary(ev, at, [{ id: 'a', team_id: 6 }], '2026-12-10')[0].n, 3); // 月を決めないと、先月ぶんも入る
+});
+
+test('コート空き: 施設ごとにまとめ、連続する枠は1つにする', () => {
+  const d = { courts: [['奈良市', 'A公園', 'コート1'], ['生駒市', 'B', 'コート2']], byDate: { '2026-12-16': [[0, 9, 10, 0], [0, 10, 11, 0], [0, 13, 14, 1], [1, 9, 10, 0]] } };
+  const r = courtSlotsByFacility(d, '2026-12-16', '奈良市');
+  assert.equal(r.length, 1);
+  assert.deepEqual(r[0].courts[0].spans, [{ start: 9, end: 11, off: false }, { start: 13, end: 14, off: true }]);
+  assert.equal(courtSlotsByFacility(d, '2026-12-16', '').length, 2);
+  assert.equal(courtSlotsByFacility(d, '2030-01-01', '').length, 0);
+  assert.equal(courtTime(9.5), '9:30');
+});
+test('データが古いか: 12時間以上で true', () => {
+  const now = Date.parse('2026-12-15T12:00:00Z');
+  assert.equal(isStaleData('2026-12-15T09:00:00Z', now), false);
+  assert.equal(isStaleData('2026-12-14T23:59:00Z', now), true);
+  assert.equal(isStaleData('bad', now), true);
 });
