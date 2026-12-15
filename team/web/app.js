@@ -82,15 +82,23 @@ const SECTIONS = {
     { key: 'kind', label: '種類', type: 'select', options: ['ルール', 'シチュエーション'] },
     { key: 'player_id', label: '選手', type: 'player' },
     { key: 'score', label: '点数', type: 'number' }] },
+  fitness: { label: '体力テスト', table: 'fitness_records', title: 'kind', order: ['taken_on', false], add: ['coach'], icon: '💪', hint: '50m走・腹筋など', fab: '＋ 記録を追加', fields: [
+    { key: 'taken_on', label: '実施日', type: 'date', required: true },
+    { key: 'player_id', label: '選手', type: 'player', required: true },
+    { key: 'kind', label: '種目(例: 50m走、腹筋、反復横跳び)', type: 'text', required: true },
+    { key: 'value', label: '記録(数値)', type: 'number', required: true },
+    { key: 'unit', label: '単位(秒、回、cmなど)', type: 'text' },
+    { key: 'memo', label: 'メモ', type: 'textarea' }] },
   account: { label: 'アカウント', custom: true, noAdd: true, coachOnly: true, icon: '🔑', hint: 'パスワードの設定' },
   quiz: { label: '問題づくり', table: 'quiz_questions', title: 'question', order: ['created_at', false], add: ['coach'], icon: '🧠', hint: 'テストの問題', coachOnly: true, fab: '＋ 問題を追加', fields: [
     { key: 'level', label: '種類', type: 'select', options: ['ルール', 'シチュエーション'], noBlank: true },
     { key: 'question', label: '問題文(シチュエーション問題は状況も書く)', type: 'textarea', required: true },
     { key: 'choices', label: '選択肢(1行に1つ)', type: 'textarea', required: true },
     { key: 'answer', label: '正解の番号(1つ目なら 1)', type: 'number', required: true },
+    { key: 'diagram', label: 'イラスト(ライン判定の問題のとき)', type: 'select', noBlank: true, options: ['', 'in_line', 'in_edge', 'out_edge', 'out_gap'], names: ['なし', 'ライン上(真ん中)', 'ラインぎわ(かかっている)', 'ラインの少し外', 'ラインから離れている'] },
     { key: 'explanation', label: '解説', type: 'textarea' }] },
 };
-const MENU = ['announcements', 'events', 'news', 'videos', 'notes', 'goals', 'meetings', 'tests', 'quiz', 'account'];
+const MENU = ['announcements', 'events', 'news', 'videos', 'notes', 'goals', 'meetings', 'tests', 'fitness', 'quiz', 'account'];
 const TABS = [
   ['home', 'ホーム', 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10'],
   ['matches', '試合', 'M12 3a9 9 0 100 18 9 9 0 000-18zM4 8c4 1 6 4 6 8M20 16c-4-1-6-4-6-8'],
@@ -556,6 +564,14 @@ function genericCard(key, row, sec) {
       row.explanation ? el('p', { class: 'pre muted', textContent: '解説: ' + row.explanation }) : null));
     return c;
   }
+  if (key === 'fitness') {
+    const p = playerOf(row.player_id);
+    c.append(el('div', { class: 'cards-pad' }, el('div', { class: 'muted', textContent: fmtDate(row.taken_on) }),
+      el('div', { class: 'pl' }, p ? avatar(p, 'sm') : null, txt(p?.name || '(退部した選手)')),
+      el('h3', { textContent: t }), el('div', { class: 'score', textContent: `${row.value}${row.unit || ''}` }),
+      row.memo ? el('p', { class: 'pre muted', textContent: row.memo }) : null));
+    return c;
+  }
   const vid = key === 'videos' ? window.TeamLogic.youtubeId(row.url) : null; // YouTube なら、この画面の中で再生する
   const lead = key === 'news' || (key === 'videos' && !vid) ? link(row.url, t) : null;
   const when = row.recorded_on || row.noted_on || row.held_on || (row.created_at || '').slice(0, 10);
@@ -659,6 +675,27 @@ function attendanceBlock(ev, att) {
 }
 
 // ---------- 問題(今日の一問・テスト共通) ----------
+// イラスト問題用の、コートの図(ライン判定)。すべてコードに固定の絵で、DBには「どの絵を使うか」のキーだけを入れる(自由な文字を描かせない)
+const DIAGRAMS = {
+  in_line: [100, 75], // ボールの中心が、ラインのまさに真上(明らかにイン)
+  in_edge: [109, 75], // ボールが、ラインにわずかに触れている(イン)
+  out_edge: [122, 75], // ボールが、ラインから少しだけ離れている(アウト)
+  out_gap: [150, 75], // ボールが、ラインから大きく離れている(明らかにアウト)
+};
+const DIAGRAM_NAMES = { in_line: 'ライン上(真ん中)', in_edge: 'ラインぎわ(かかっている)', out_edge: 'ラインの少し外', out_gap: 'ラインから離れている' };
+function diagramSvg(key) {
+  const ball = DIAGRAMS[key]; if (!ball) return null;
+  const [cx, cy] = ball;
+  const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', '0 0 200 150'); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', 'コートのラインと、落ちたボールの図');
+  svg.style.cssText = 'width:100%;height:140px;background:var(--card);border-radius:8px';
+  const rect = document.createElementNS(NS, 'rect'); Object.assign(rect, {}); rect.setAttribute('x', 10); rect.setAttribute('y', 10); rect.setAttribute('width', 180); rect.setAttribute('height', 130);
+  rect.setAttribute('fill', 'none'); rect.setAttribute('stroke', 'var(--sub)'); rect.setAttribute('stroke-width', 2);
+  const line = document.createElementNS(NS, 'line'); line.setAttribute('x1', 100); line.setAttribute('y1', 10); line.setAttribute('x2', 100); line.setAttribute('y2', 140);
+  line.setAttribute('stroke', 'var(--text)'); line.setAttribute('stroke-width', 4);
+  const circle = document.createElementNS(NS, 'circle'); circle.setAttribute('cx', cx); circle.setAttribute('cy', cy); circle.setAttribute('r', 10);
+  circle.setAttribute('fill', '#f4d03f'); circle.setAttribute('stroke', '#8a6d00'); circle.setAttribute('stroke-width', 2);
+  svg.append(rect, line, circle); return svg;
+}
 function askQuestion(qr, onAnswer) {
   const choices = (qr.choices || '').split('\n').filter((x) => x.trim()), box = el('div', { class: 'qbox' });
   const btns = choices.map((c, i) => el('button', { class: 'choice', type: 'button', textContent: c, onclick: () => {
@@ -667,7 +704,8 @@ function askQuestion(qr, onAnswer) {
     box.append(el('div', { class: 'result ' + (ok ? 'ok' : 'ng') }, el('b', { textContent: ok ? '⭕ 正解!' : '❌ ざんねん' }),
       qr.explanation ? el('p', { class: 'pre', textContent: qr.explanation }) : null), onAnswer(ok) || '');
   } }));
-  box.append(chip(qr.level, qr.level === 'ルール' ? '' : 'ball'), el('p', { class: 'pre qtext', textContent: qr.question }), ...btns);
+  const diagram = qr.diagram ? diagramSvg(qr.diagram) : null;
+  box.append(chip(qr.level, qr.level === 'ルール' ? '' : 'ball'), ...(diagram ? [diagram] : []), el('p', { class: 'pre qtext', textContent: qr.question }), ...btns);
   return box;
 }
 // コーチのホーム: 声をかけたほうがよい人・確認が必要なことを、人の名前つきで並べる

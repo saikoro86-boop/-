@@ -319,6 +319,27 @@ create policy tests_write on tests for update to authenticated using (is_coach()
 drop policy if exists tests_delete on tests;
 create policy tests_delete on tests for delete to authenticated using (is_coach());
 
+-- イラスト問題(ライン判定など)の絵を、どれにするか。絵そのものはコードに固定(DB には自由な文字を入れさせない)
+alter table quiz_questions add column if not exists diagram text;
+
+-- ===== 体力テスト: 50m走・腹筋など。コーチが測って記録する(選手の自己申告ではない) =====
+create table if not exists fitness_records (
+  id bigint generated always as identity primary key,
+  created_by uuid not null default auth.uid() references profiles,
+  created_at timestamptz not null default now(),
+  taken_on date not null,
+  player_id uuid not null references profiles on delete cascade,
+  kind text not null,
+  value numeric not null,
+  unit text,
+  memo text
+);
+alter table fitness_records enable row level security;
+drop policy if exists fitness_read on fitness_records;
+create policy fitness_read on fitness_records for select to authenticated using (true);
+drop policy if exists fitness_write on fitness_records;
+create policy fitness_write on fitness_records for all to authenticated using (is_coach()) with check (is_coach());
+
 -- ===== 画像・ファイルの置き場(非公開。ログインした人だけ) =====
 insert into storage.buckets (id, name, public) values ('uploads', 'uploads', false) on conflict (id) do nothing;
 drop policy if exists uploads_read on storage.objects;
