@@ -274,6 +274,8 @@ function openSheet(sec, row) {
     const { error } = await sb.from(sec.table).delete().eq('id', row.id);
     if (error) msg.textContent = '削除できませんでした'; else { closeSheet(); render(); }
   } }));
+  if (row && sec.table === 'profiles' && isCoach() && row.role === 'coach') // コーチ本人・ほかのコーチに、個人コードを出す(メールで入る方法は残る)
+    actions.append(el('button', { class: 'btn', type: 'button', textContent: '個人コードを発行', onclick: () => adminPlayer('issue_code', row, msg) }));
   if (row && sec.table === 'profiles' && isCoach() && row.id !== state.me.id) {
     actions.append(el('button', { class: 'btn', type: 'button', textContent: 'コードを再発行', onclick: () => adminPlayer('reissue', row, msg) }));
     if (row.active !== false) actions.append(el('button', { class: 'btn danger', type: 'button', textContent: '退部にする', onclick: () => { if (confirm('退部にしますか?(ログインできなくなります。記録は残ります)')) adminPlayer('retire', row, msg); } }));
@@ -341,7 +343,7 @@ async function adminPlayer(action, p, msg) {
   const { data, error } = await sb.functions.invoke('player-admin', { body: { action, player_id: p.id } });
   if (error) { msg.textContent = '実行できませんでした'; return; }
   await loadRefs();
-  if (action === 'reissue' && data?.code) showCode(p.name, data.code);
+  if ((action === 'reissue' || action === 'issue_code') && data?.code) showCode(p.name, data.code);
   else if (action === 'reissue' && data?.password) showCredentials(p.name, null, data.password); // コーチは、新しい仮のパスワード
   else { closeSheet(); render(); }
 }

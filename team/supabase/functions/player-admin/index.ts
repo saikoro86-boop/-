@@ -67,6 +67,14 @@ Deno.serve(async (req) => {
       return json({ id: created.user.id, code: await issue(created.user.id) });
     }
 
+    // 自分、または他のコーチに、個人コードを出す(メール+パスワード/メールのリンクで入る方法は、そのまま残る)。コーチだけ。選手は reissue を使う
+    if (action === 'issue_code') {
+      const id = String(body.player_id ?? '');
+      const { data: t } = await admin.from('profiles').select('id, role, active').eq('id', id).single();
+      if (!t || t.role !== 'coach' || !t.active) return json({ error: 'invalid_target' }, 400);
+      return json({ code: await issue(id) });
+    }
+
     // 以降は対象の人が必要。自分自身は対象にできない(うっかり自分を退部にして、全員が締め出されるのを防ぐ)。他の監督は対象にできる
     const playerId = String(body.player_id ?? '');
     const { data: target } = await admin.from('profiles').select('id, role').eq('id', playerId).single();
