@@ -40,6 +40,15 @@ export async function fetchChecked(url: string, init: RequestInit = {}, timeoutM
   return res;
 }
 
+/**
+ * 時間制限だけ付けて、応答コードは確認しない fetch。
+ * 「本当に拒まれていれば後続の通信で分かる」場合(Cookie だけをもらう最初のアクセスなど)専用。
+ * それ以外は fetchChecked を使う。
+ */
+export async function fetchTimed(url: string, init: RequestInit = {}, timeoutMs = TIMEOUT_MS): Promise<Response> {
+  return fetch(url, { ...init, signal: init.signal ?? AbortSignal.timeout(timeoutMs) });
+}
+
 /** 一時的な通信エラーで施設が丸ごと抜けないよう、最大 tries 回(2秒・4秒あけて)やり直す。断られた応答(4xx)は、やり直さない */
 export async function withRetry<T>(label: string, fn: () => Promise<T>, tries = 3, baseDelayMs = 2000): Promise<T> {
   for (let i = 1; ; i++) {
