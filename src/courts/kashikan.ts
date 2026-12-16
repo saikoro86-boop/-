@@ -3,7 +3,7 @@
  * テニスコートの空き状況を取得する。ログイン不要の「目的で検索」画面を使う。
  */
 
-import { fetchChecked, TIMEOUT_MS, USER_AGENT } from "./http";
+import { fetchChecked, fetchTimed, USER_AGENT } from "./http";
 
 export interface Slot {
   /** 開始時刻(時) */
@@ -95,7 +95,7 @@ export async function fetchDay(
 ): Promise<CourtAvailability[]> {
   const [y, m, d] = date.split("-");
   // 最初のアクセスは Cookie をもらうだけ。応答コードは見ない(本当に拒まれていれば、次の検索で失敗する)。待つ時間にだけ上限を付ける
-  const top = await fetch(site.url, { headers: { "user-agent": USER_AGENT }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  const top = await fetchTimed(site.url, { headers: { "user-agent": USER_AGENT } });
   const cookie = (top.headers.getSetCookie?.() ?? []).map((c) => c.split(";")[0]).join("; ");
   const out: CourtAvailability[] = [];
   for (const code of purpose.codes) {
