@@ -64,7 +64,8 @@ const SECTIONS = {
   notes: { label: 'テニスノート', table: 'notes', title: 'title', order: ['noted_on', false], private: true, icon: '📝', hint: '自分とコーチだけ', fab: '＋ ノートを書く', fields: [
     { key: 'noted_on', label: '日付', type: 'date' },
     { key: 'title', label: 'タイトル', type: 'text', required: true },
-    { key: 'body', label: '内容', type: 'textarea' }] },
+    { key: 'body', label: '内容', type: 'textarea' },
+    { key: 'shared', label: 'コーチに見せる(提出する)', type: 'bool' }] },
   goals: { label: '目標', table: 'goals', title: 'month', order: ['month', false], private: true, selfField: 'player_id', icon: '🎯', hint: '月の目標とふりかえり', fab: '＋ 今月の目標', fields: [
     { key: 'month', label: '月', type: 'month', required: true },
     { key: 'player_id', label: '選手', type: 'player', coachOnly: true },
@@ -286,7 +287,9 @@ function openSheet(sec, row) {
   if (row && sec.table === 'profiles' && isCoach() && row.id === state.me.id) // 監督本人に、個人コードを出す(メールで入る方法も残る)。ほかのコーチは、コードだけで入る
     actions.append(el('button', { class: 'btn', type: 'button', textContent: '個人コードを発行', onclick: () => adminPlayer('issue_code', row, msg) }));
   if (row && sec.table === 'profiles' && isCoach() && row.id !== state.me.id) {
-    actions.append(el('button', { class: 'btn', type: 'button', textContent: 'コードを再発行', onclick: () => adminPlayer('reissue', row, msg) }));
+    // ほかのコーチのコードを発行・再発行できるのは、本人と監督だけ(選手のコードは、どのコーチでも出せる)
+    if (row.role !== 'coach' || state.me.is_director)
+      actions.append(el('button', { class: 'btn', type: 'button', textContent: 'コードを再発行', onclick: () => adminPlayer('reissue', row, msg) }));
     if (row.active !== false) actions.append(el('button', { class: 'btn danger', type: 'button', textContent: '退部にする', onclick: () => { if (confirm('退部にしますか?(ログインできなくなります。記録は残ります)')) adminPlayer('retire', row, msg); } }));
   }
   form.append(msg, actions);
@@ -580,6 +583,7 @@ function genericCard(key, row, sec) {
   const wrap = el('div', { class: 'cards-pad' }, when ? el('div', { class: 'muted', textContent: fmtDate(when) }) : null,
     lead ? el('h3', {}, lead) : el('h3', { textContent: key === 'goals' ? `${(row.month || '').replace('-', '年')}月の目標` : t }));
   if (owner) wrap.append(el('div', { class: 'pl' }, avatar(owner, 'sm'), txt(owner.name)));
+  if (key === 'notes' && !row.shared) wrap.prepend(chip('コーチにはまだ見えません', 'new'));
   if (vid) wrap.append(videoBox(vid, t), link(row.url, 'YouTube で開く'));
   if (sec?.approval && !row.approved) {
     wrap.prepend(chip(isCoach() ? '承認待ち' : '承認待ち(コーチが確認中)', 'new'));

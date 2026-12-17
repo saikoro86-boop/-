@@ -21,6 +21,7 @@ create table if not exists profiles (
   active boolean not null default true,  -- 退部したら false(ログイン停止。記録は残る)
   created_at timestamptz not null default now()
 );
+alter table profiles add column if not exists is_director boolean not null default false; -- 監督(森下)の目印。コーチが複数いても、他のコーチのコードを発行・再発行できるのは本人と監督だけ
 
 -- 個人コードのハッシュ。画面(anon/authenticated)からは一切読めない(方針なし = 拒否)。サーバー側の処理だけが触る。
 create table if not exists login_codes (
