@@ -138,6 +138,7 @@ h2.sec a { font: 700 13px var(--font-b); text-decoration: none; letter-spacing: 
 .bar .fill { height: 100%; background: linear-gradient(90deg, var(--hero-a), var(--link)); border-radius: 7px; }
 .bar .v { width: 44px; text-align: right; font: 800 18px var(--font-d); }
 .bar .nm { width: 76px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar .rk { width: 20px; flex-shrink: 0; font: 800 13px var(--font-d); color: var(--sub); text-align: center; }
 .price { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; cursor: pointer; }
 .price .yen { font: 800 22px var(--font-d); } .price.best .yen { color: var(--win); }
 .fit-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 44px; padding: 4px 0; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; cursor: pointer; }

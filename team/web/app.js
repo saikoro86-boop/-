@@ -580,14 +580,6 @@ function genericCard(key, row, sec) {
       row.explanation ? el('p', { class: 'pre muted', textContent: '解説: ' + row.explanation }) : null));
     return c;
   }
-  if (key === 'fitness') {
-    const p = playerOf(row.player_id);
-    c.append(el('div', { class: 'cards-pad' }, el('div', { class: 'muted', textContent: fmtDate(row.taken_on) }),
-      el('div', { class: 'pl' }, p ? avatar(p, 'sm') : null, txt(p?.name || '(退部した選手)')),
-      el('h3', { textContent: t }), el('div', { class: 'score', textContent: `${row.value}${row.unit || ''}` }),
-      row.memo ? el('p', { class: 'pre muted', textContent: row.memo }) : null));
-    return c;
-  }
   const vid = key === 'videos' ? window.TeamLogic.youtubeId(row.url) : null; // YouTube なら、この画面の中で再生する
   const lead = key === 'news' || (key === 'videos' && !vid) ? link(row.url, t) : null;
   const when = row.recorded_on || row.noted_on || row.held_on || (row.created_at || '').slice(0, 10);
@@ -626,6 +618,34 @@ function testGroups(rows, sec) {
     }
     return c;
   });
+}
+
+// 体力テスト: 種目ごとに、各選手の最新の記録でランキングする(秒・分の種目は小さいほど上位、それ以外は大きいほど上位)
+function fitnessGroups(rows, sec) {
+  const byKind = new Map();
+  for (const r of rows) { (byKind.get(r.kind) || byKind.set(r.kind, []).get(r.kind)).push(r); }
+  return [...byKind.entries()].map(([kind, list]) => {
+    const latest = new Map();
+    for (const r of list.slice().sort((a, b) => (a.taken_on || '').localeCompare(b.taken_on || ''))) if (r.player_id) latest.set(r.player_id, r); // 日付の古い順に上書きして、各選手の最新だけ残す
+    const asc = /秒|分/.test(list.find((r) => r.unit)?.unit || '');
+    const entries = [...latest.values()].sort((a, b) => asc ? a.value - b.value : b.value - a.value);
+    const best = entries[0]?.value ?? 0, worst = entries[entries.length - 1]?.value ?? 0, span = Math.max(1, Math.abs(best - worst));
+    const c = el('div', { class: 'card' }, el('h3', { textContent: kind }));
+    entries.forEach((r, i) => {
+      const p = playerOf(r.player_id), pct = span ? Math.abs(r.value - worst) / span * 100 : 100;
+      c.append(el('button', { class: 'bar', type: 'button', onclick: canEdit(sec, r) ? () => openSheet(sec, r) : null },
+        el('span', { class: 'rk', textContent: i + 1 + '位' }),
+        el('span', { class: 'nm', textContent: p?.name || '(退部した選手)' }),
+        el('span', { class: 'track' }, el('span', { class: 'fill', style: `display:block;width:${Math.max(4, Math.round(pct))}%` })),
+        el('span', { class: 'v', textContent: `${r.value}${r.unit || ''}` })));
+    });
+    return c;
+  });
+}
+async function viewFitness(main, sec) {
+  const { data } = await q('fitness_records', 'taken_on', false), rows = data || [];
+  if (!rows.length) { main.append(empty(sec.icon || '💪', canAdd(sec) ? 'まだありません。右下のボタンから追加できます。' : 'まだありません。')); return; }
+  main.append(el('p', { class: 'muted', textContent: '各選手の最新の記録で、ランキングしています。選手のページからも、記録を見たり追加したりできます。' }), ...fitnessGroups(rows, sec));
 }
 
 // ---------- お知らせ(コーチ → チーム) ----------
@@ -1045,7 +1065,7 @@ async function render() {
   else if (key === 'matches') await viewMatches(main, sec); else if (key === 'players') await viewPlayers(main, sec);
   else if (key === 'announcements') await viewAnnouncements(main, sec); else if (key === 'events') await viewEvents(main, sec);
   else if (key === 'account') viewAccount(main);
-  else if (key === 'tests') await viewTests(main, sec); else if (sec) await viewList(main, key, sec);
+  else if (key === 'tests') await viewTests(main, sec); else if (key === 'fitness') await viewFitness(main, sec); else if (sec) await viewList(main, key, sec);
   if (token !== state.token) return; // 画面を移動した後の古い結果は捨てる
   const fabSec = key === 'home' ? (canAdd(SECTIONS.matches) ? SECTIONS.matches : null) : canAdd(sec) ? sec : null;
   $('fab').hidden = !fabSec || !!state.quiz; if (fabSec) { $('fab').textContent = fabSec.fab; $('fab').onclick = () => openSheet(fabSec); }
