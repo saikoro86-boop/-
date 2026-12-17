@@ -13,13 +13,15 @@ const $ = (id) => document.getElementById(id);
 
 // field.type: text / textarea / date / month / number / url / select(options) / player / team / teams(複数) / bool / file
 // add: 追加できる役割(省略 = 全員)。private: 本人とコーチだけが見られる。
+const RANK_ENABLED = false; // 「ランク」の仕組みを使うかどうか、まだ決まっていないので、いったん非表示(true に戻せば、入力欄・バッジ・ランク画面が戻る)
 const SECTIONS = {
   players: { label: '選手', table: 'profiles', title: 'name', order: ['rank_order', true], noAdd: true, noDelete: true, fields: [
     { key: 'name', label: '名前', type: 'text', required: true },
     { key: 'bio', label: '自己紹介・プレースタイル', type: 'textarea' },
     { key: 'avatar_path', label: 'アイコン写真(好きな写真でOK)', type: 'file', accept: 'image/*' },
-    { key: 'rank_label', label: 'ランク(例: S, A, B)', type: 'text', coachOnly: true },
-    { key: 'rank_order', label: 'ランク順(小さいほど上位)', type: 'number', coachOnly: true },
+    ...(RANK_ENABLED ? [
+      { key: 'rank_label', label: 'ランク(例: S, A, B)', type: 'text', coachOnly: true },
+      { key: 'rank_order', label: 'ランク順(小さいほど上位)', type: 'number', coachOnly: true }] : []),
     { key: 'team_id', label: 'チーム', type: 'team', coachOnly: true },
     { key: 'role', label: '役割(記録係にするとミーティングを書ける)', type: 'select', options: ['player', 'recorder'], names: ['選手', '記録係'], coachOnly: true, noBlank: true }] },
   matches: { label: '試合記録', table: 'matches', title: 'opponent', order: ['played_on', false], add: ['coach'], fab: '＋ 試合を記録', fields: [
@@ -104,7 +106,7 @@ const TABS = [
   ['home', 'ホーム', 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10'],
   ['matches', '試合', 'M12 3a9 9 0 100 18 9 9 0 000-18zM4 8c4 1 6 4 6 8M20 16c-4-1-6-4-6-8'],
   ['players', '選手', 'M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c0-4 4-6 8-6s8 2 8 6'],
-  ['ranking', 'ランク', 'M5 21V11h4v10M10 21V4h4v17M15 21v-7h4v7'],
+  ...(RANK_ENABLED ? [['ranking', 'ランク', 'M5 21V11h4v10M10 21V4h4v17M15 21v-7h4v7']] : []),
   ['menu', 'メニュー', 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z'],
 ];
 
@@ -527,7 +529,7 @@ function playerCard(p, ms, sec, fit) {
   const mine = ms.filter((m) => involves(m, p.id)), s = stats(mine);
   const myFit = (fit || []).filter((f) => f.player_id === p.id);
   return el('div', { class: 'card' }, editBtn(sec, p), avatar(p, 'lg'), el('h3', { textContent: p.name }),
-    p.rank_label && p.role !== 'coach' ? el('span', { class: 'rank', textContent: p.rank_label }) : null,
+    RANK_ENABLED && p.rank_label && p.role !== 'coach' ? el('span', { class: 'rank', textContent: p.rank_label }) : null,
     p.role === 'recorder' ? chip('記録係', 'ball') : null,
     p.team_id ? el('div', { class: 'muted', textContent: teamName(p.team_id) }) : null,
     s.n ? el('button', { class: 'rec rec-link', type: 'button', onclick: () => showPlayerStats(p, mine) }, txt(`${s.w}勝${s.l}敗 `), el('i', { textContent: s.rate + '%  くわしく ›' })) : el('div', { class: 'muted', textContent: '試合の記録なし' }),
