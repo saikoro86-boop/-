@@ -56,6 +56,7 @@ const SECTIONS = {
     { key: 'title', label: 'タイトル', type: 'text', required: true },
     { key: 'url', label: 'URL', type: 'url' },
     { key: 'source', label: '出どころ', type: 'text' },
+    { key: 'image_path', label: '写真(小さく出ます。任意)', type: 'file', accept: 'image/*' },
     { key: 'memo', label: 'ひとこと', type: 'textarea' }] },
   videos: { label: '動画', table: 'videos', title: 'title', order: ['created_at', false], approval: true, icon: '🎬', hint: '練習動画・参考動画', fab: '＋ 動画を追加', fields: [
     { key: 'title', label: 'タイトル', type: 'text', required: true },
@@ -564,6 +565,14 @@ function videoBox(id, title) {
   };
   box.append(btn); return box;
 }
+// ニュースの小さな写真(任意)。大きくしすぎない
+function newsThumb(path) {
+  const box = el('div', { class: 'news-thumb-box' });
+  sb.storage.from('uploads').createSignedUrl(path, 3600).then(({ data }) => {
+    if (data?.signedUrl) box.append(el('img', { class: 'news-thumb', src: data.signedUrl, alt: '', loading: 'lazy' }));
+  });
+  return box;
+}
 function genericCard(key, row, sec) {
   const c = el('div', { class: 'card' }, editBtn(sec, row));
   const t = String(row[SECTIONS[key]?.title] ?? row.title ?? '');
@@ -604,7 +613,8 @@ function genericCard(key, row, sec) {
   if (row.reflection) wrap.append(el('div', { class: 'decide' }, el('b', { textContent: 'ふりかえり' }), txt(row.reflection)));
   if (row.coach_comment) wrap.append(el('div', { class: 'decide coach' }, el('b', { textContent: 'コーチより' }), txt(row.coach_comment)));
   if (row.decisions) wrap.append(el('div', { class: 'decide' }, el('b', { textContent: '決まったこと' }), txt(row.decisions)));
-  c.append(wrap); return c;
+  if (key === 'news' && row.image_path) { c.classList.add('flex'); c.append(newsThumb(row.image_path), wrap); } else c.append(wrap);
+  return c;
 }
 function testGroups(rows, sec) {
   const groups = new Map();

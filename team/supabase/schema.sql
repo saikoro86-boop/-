@@ -215,6 +215,7 @@ begin
     execute format('create policy %I on %I for delete to authenticated using (created_by = auth.uid() or is_coach())', t || '_delete', t);
   end loop;
 end $$;
+alter table news add column if not exists image_path text; -- 記事の小さな写真(任意。Storage の場所)
 
 -- ===== テニスノート: 本人と監督だけ =====
 create table if not exists notes (

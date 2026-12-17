@@ -161,6 +161,8 @@ textarea { min-height: 96px; } input:focus, select:focus, textarea:focus, button
 .actions { display: flex; gap: 10px; margin-top: 16px; } .msg { color: var(--lose); font-size: 14px; min-height: 20px; margin: 8px 0 0; }
 .empty { text-align: center; color: var(--sub); padding: 28px 0; } .empty b { display: block; font-size: 28px; }
 img.thumb { display: block; max-width: 100%; border-radius: 12px; margin-top: 8px; }
+.news-thumb-box { flex: none; width: 56px; height: 56px; }
+.news-thumb { width: 56px; height: 56px; object-fit: cover; border-radius: 12px; display: block; }
 .login { margin-top: 40px; } .login h2 { font: 800 30px var(--font-d); margin: 0 0 6px; }
 @media (prefers-reduced-motion: no-preference) { .card, .tile { transition: transform .12s; } .tile:active, .card:active { transform: scale(.985); } }
 
