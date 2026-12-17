@@ -534,8 +534,8 @@ function playerCard(p, ms, sec, fit) {
     p.role === 'recorder' ? chip('記録係', 'ball') : null,
     p.team_id ? el('div', { class: 'muted', textContent: teamName(p.team_id) }) : null,
     s.n ? el('button', { class: 'rec rec-link', type: 'button', onclick: () => showPlayerStats(p, mine) }, txt(`${s.w}勝${s.l}敗 `), el('i', { textContent: s.rate + '%  くわしく ›' })) : el('div', { class: 'muted', textContent: '試合の記録なし' }),
-    p.role !== 'coach' ? el('button', { class: 'rec rec-link', type: 'button', onclick: () => showPlayerFitness(p, myFit) },
-      txt(myFit.length ? `体力テスト ${myFit.length}件 ` : '体力テスト '), el('i', { textContent: isCoach() ? 'くわしく・記録 ›' : 'くわしく ›' })) : null,
+    p.role !== 'coach' ? el('button', { class: 'rec-link small', type: 'button', onclick: () => showPlayerFitness(p, myFit) },
+      txt('体力テスト' + (myFit.length ? ` ${myFit.length}件` : '') + ' ›')) : null,
     p.bio ? el('div', { class: 'clamp', textContent: p.bio }) : null);
 }
 // 選手の戦績を、公式戦・練習試合に分けて見せる(一覧では両方合わせて出すので、ここで初めて分かれる)
