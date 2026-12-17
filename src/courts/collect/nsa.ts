@@ -52,13 +52,21 @@ function hasTennisCourt(raw: NaraSuperAppResponse): boolean {
 
 /** 建物を手で指定した地域(type: "nsa") */
 export async function collectNsaTargets(site: NsaConfig, ctx: CollectContext, acc: Collected): Promise<void> {
+  const blocks = new BlockCounter();
   for (const t of site.targets) {
     try {
       addNsa(site.name, await withRetry(t.note ?? t.buildingId, () => fetchNaraSuperAppRaw(t.buildingId, t.facilityId)), ctx, acc);
+      blocks.ok();
     } catch (e) {
       // 公開するデータには、取得元がわかる情報(URL・ID・エラー詳細)を入れない。詳細はログにだけ出す
       console.error(`${site.name} ${t.note ?? t.buildingId}: ${(e as Error).message}`);
       acc.fail(site.name, `${site.name}: 取得に失敗`);
+      if (blocks.failed(e)) {
+        // 先方に断られている。残りの建物を取りに行っても同じなので、ここでやめる(負荷をかけない・防御を回避しない)
+        console.error(`${site.name}: 続けて断られたため、残りの建物の取得をやめます`);
+        acc.fail(site.name, `${site.name}: 先方に断られたため、取得を中止`);
+        return;
+      }
     }
     await sleep(1500); // 先方に負荷をかけない
   }
