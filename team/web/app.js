@@ -249,7 +249,7 @@ function showSheet(title, ...kids) {
   $('sheet').replaceChildren(el('div', { class: 'sheet-body' }, el('div', { class: 'sheet-head' }, el('h2', { textContent: title }), el('button', { class: 'ghost', textContent: '閉じる', onclick: closeSheet })), ...kids));
   $('sheet').hidden = false;
 }
-function openSheet(sec, row) {
+function openSheet(sec, row, presets) {
   const form = el('form'), inputs = {}, getters = {};
   for (const f of sec.fields) {
     if (f.coachOnly && !isCoach()) continue;
@@ -271,6 +271,7 @@ function openSheet(sec, row) {
       form.append(el('label', { class: 'check' }, cb, txt(f.label))); continue;
     } else input = el('input', { type: { url: 'url', number: 'number', date: 'date', month: 'month' }[f.type] || 'text', step: f.type === 'number' ? 'any' : undefined });
     if (f.type !== 'file' && row && row[f.key] != null) input.value = row[f.key];
+    else if (!row && presets && presets[f.key] != null) input.value = presets[f.key]; // 選手のページから開いたときなど、あらかじめ選手を決めておく
     else if (!row && f.type === 'player' && f.key !== 'partner_id' && state.me && !isCoach()) input.value = state.me.id; // コーチは、自分では出ないので、空から選ぶ
     else if (!row && f.type === 'date') input.value = todayJst();
     else if (!row && f.type === 'month') input.value = todayJst().slice(0, 7);
@@ -522,13 +523,16 @@ function matchCard(m, sec, inTournament) {
       m.file_path ? fileBox(m.file_path) : null),
     editBtn(sec, m));
 }
-function playerCard(p, ms, sec) {
+function playerCard(p, ms, sec, fit) {
   const mine = ms.filter((m) => involves(m, p.id)), s = stats(mine);
+  const myFit = (fit || []).filter((f) => f.player_id === p.id);
   return el('div', { class: 'card' }, editBtn(sec, p), avatar(p, 'lg'), el('h3', { textContent: p.name }),
     p.rank_label && p.role !== 'coach' ? el('span', { class: 'rank', textContent: p.rank_label }) : null,
     p.role === 'recorder' ? chip('記録係', 'ball') : null,
     p.team_id ? el('div', { class: 'muted', textContent: teamName(p.team_id) }) : null,
     s.n ? el('button', { class: 'rec rec-link', type: 'button', onclick: () => showPlayerStats(p, mine) }, txt(`${s.w}勝${s.l}敗 `), el('i', { textContent: s.rate + '%  くわしく ›' })) : el('div', { class: 'muted', textContent: '試合の記録なし' }),
+    p.role !== 'coach' ? el('button', { class: 'rec rec-link', type: 'button', onclick: () => showPlayerFitness(p, myFit) },
+      txt(myFit.length ? `体力テスト ${myFit.length}件 ` : '体力テスト '), el('i', { textContent: isCoach() ? 'くわしく・記録 ›' : 'くわしく ›' })) : null,
     p.bio ? el('div', { class: 'clamp', textContent: p.bio }) : null);
 }
 // 選手の戦績を、公式戦・練習試合に分けて見せる(一覧では両方合わせて出すので、ここで初めて分かれる)
@@ -537,6 +541,15 @@ function showPlayerStats(p, mine) {
     s.n ? el('div', { class: 'rec', style: 'margin-top:4px' }, txt(`${s.w}勝${s.l}敗(${s.rate}%) `), s.form.length ? dots(s.form) : null) : el('div', { class: 'muted', textContent: '記録なし' })); };
   showSheet(p.name + 'さんの戦績', row('公式戦', mine.filter((m) => !m.practice)), row('練習試合', mine.filter((m) => m.practice)),
     el('div', { class: 'actions' }, el('button', { class: 'btn ball', type: 'button', textContent: 'すべての試合を見る', onclick: () => { state.filter = p.id; closeSheet(); location.hash = '#matches'; } })));
+}
+// 選手1人分の体力テストを、選手のページから見る・記録する(コーチは、ここから直接、この選手の記録を追加・編集できる)
+function showPlayerFitness(p, records) {
+  const rows = records.slice().sort((a, b) => (b.taken_on || '').localeCompare(a.taken_on || ''));
+  const list = rows.length ? rows.map((r) => el('button', { class: 'fit-row', type: 'button', onclick: isCoach() ? () => { closeSheet(); openSheet(SECTIONS.fitness, r); } : null },
+    el('span', {}, el('div', { textContent: r.kind }), el('div', { class: 'muted', textContent: fmtDate(r.taken_on) })), el('span', { class: 'score', textContent: `${r.value}${r.unit || ''}` })))
+    : [el('div', { class: 'muted', textContent: 'まだ記録がありません' })];
+  const actions = isCoach() ? [el('div', { class: 'actions' }, el('button', { class: 'btn ball', type: 'button', textContent: '＋ 記録を追加', onclick: () => { closeSheet(); openSheet(SECTIONS.fitness, null, { player_id: p.id }); } }))] : [];
+  showSheet(p.name + 'さんの体力テスト', ...list, ...actions);
 }
 // 動画: 最初はサムネイルだけ(通信を減らす)。押すとその場で再生する
 function videoBox(id, title) {
@@ -804,7 +817,7 @@ function sourceLinks(list) {
 }
 
 async function viewPlayers(main, sec) {
-  const { data } = await q('matches', 'played_on', false);
+  const [{ data }, { data: fit }] = await Promise.all([q('matches', 'played_on', false), q('fitness_records', 'taken_on', false)]);
   if (isCoach()) main.append(el('div', { class: 'actions', style: 'margin-top:8px;flex-wrap:wrap' },
     el('button', { class: 'btn ball', type: 'button', textContent: '＋ 選手を追加(コード発行)', onclick: () => openAddPlayer('player') }),
     el('button', { class: 'btn', type: 'button', textContent: '＋ コーチを追加', onclick: () => openAddPlayer('coach') })));
@@ -816,7 +829,7 @@ async function viewPlayers(main, sec) {
   if (isCoach() && coaches.length) groups.unshift(['コーチ', coaches]);
   const gone = state.players.filter((p) => p.role !== 'coach' && p.active === false);
   if (isCoach() && gone.length) groups.push(['退部した選手(コーチだけに表示)', gone]);
-  for (const [name, ps] of groups) if (ps.length) main.append(el('h2', { class: 'sec', textContent: name }), el('div', { class: 'grid' }, ps.map((p) => playerCard(p, data || [], sec))));
+  for (const [name, ps] of groups) if (ps.length) main.append(el('h2', { class: 'sec', textContent: name }), el('div', { class: 'grid' }, ps.map((p) => playerCard(p, data || [], sec, fit || []))));
 }
 
 async function viewRanking(main) {

@@ -140,6 +140,8 @@ h2.sec a { font: 700 13px var(--font-b); text-decoration: none; letter-spacing: 
 .bar .nm { width: 76px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .price { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; cursor: pointer; }
 .price .yen { font: 800 22px var(--font-d); } .price.best .yen { color: var(--win); }
+.fit-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 44px; padding: 4px 0; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; cursor: pointer; }
+.fit-row:first-of-type { border-top: 0; }
 
 /* ボタン・フォーム */
 .btn { min-height: 44px; padding: 8px 20px; border-radius: 22px; border: 0; background: var(--text); color: var(--bg); font-weight: 800; cursor: pointer; }
