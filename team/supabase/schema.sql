@@ -222,9 +222,10 @@ create table if not exists notes (
   created_at timestamptz not null default now(),
   noted_on date, title text not null, body text
 );
+alter table notes add column if not exists shared boolean not null default false; -- コーチに「提出」したかどうか。本人は常に自分の記事を読めるが、コーチが読めるのは shared=true の記事だけ(監督も例外なし)
 alter table notes enable row level security;
 drop policy if exists notes_read on notes;
-create policy notes_read on notes for select to authenticated using (created_by = auth.uid() or is_coach());
+create policy notes_read on notes for select to authenticated using (created_by = auth.uid() or (is_coach() and shared = true));
 drop policy if exists notes_insert on notes;
 create policy notes_insert on notes for insert to authenticated with check (created_by = auth.uid());
 drop policy if exists notes_update on notes;
