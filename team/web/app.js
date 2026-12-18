@@ -10,6 +10,9 @@ const sb = window.supabase.createClient(window.TEAM_CONFIG.SUPABASE_URL, window.
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
 });
 const $ = (id) => document.getElementById(id);
+// 立ち上げ画面: 一瞬で消えると素っ気ないので、最低でも少し(0.5秒)は見せてから消す
+const splashStart = Date.now();
+function hideSplash() { setTimeout(() => $('splash')?.classList.add('hide'), Math.max(0, 500 - (Date.now() - splashStart))); }
 
 // field.type: text / textarea / date / month / number / url / select(options) / player / team / teams(複数) / bool / file
 // add: 追加できる役割(省略 = 全員)。private: 本人とコーチだけが見られる。
@@ -1088,11 +1091,12 @@ async function render() {
 async function start() {
   const { data } = await sb.auth.getSession();
   state.session = data.session;
-  if (!state.session) return showLogin();
+  if (!state.session) { showLogin(); hideSplash(); return; }
   await loadRefs();
-  if (!state.me) return showLogin('プロフィールが見つかりません。コーチに連絡してください。');
+  if (!state.me) { showLogin('プロフィールが見つかりません。コーチに連絡してください。'); hideSplash(); return; }
   $('nav').hidden = false; $('logout').hidden = false;
   render();
+  hideSplash();
 }
 
 $('logout').addEventListener('click', async () => { await sb.auth.signOut(); state.session = null; state.me = null; location.hash = ''; showLogin(); }); // 先に session を空にして、古い情報で描き直されないようにする
