@@ -400,3 +400,29 @@ alter table videos add column if not exists recorded_on date;
 alter table events add column if not exists coach_only boolean not null default false;
 drop policy if exists events_read on events;
 create policy events_read on events for select to authenticated using (not coach_only or is_coach());
+
+-- ===== 自主トレ報告: コーチが選択肢を用意し、選手が毎日ボタンで「やった」を記録する。みんなで見えるのは、競争心でチームを活性化させるため(本人の報告だけで、動画などは扱わない) =====
+create table if not exists training_options (
+  id bigint generated always as identity primary key,
+  label text not null,
+  created_at timestamptz not null default now()
+);
+alter table training_options enable row level security;
+drop policy if exists training_options_read on training_options;
+create policy training_options_read on training_options for select to authenticated using (true);
+drop policy if exists training_options_write on training_options;
+create policy training_options_write on training_options for all to authenticated using (is_coach()) with check (is_coach());
+
+create table if not exists training_logs (
+  id bigint generated always as identity primary key,
+  player_id uuid not null default auth.uid() references profiles on delete cascade,
+  option_id bigint not null references training_options on delete restrict, -- 記録のある選択肢は消せない(過去の記録を壊さないため)
+  done_on date not null,
+  created_at timestamptz not null default now(),
+  unique (player_id, option_id, done_on)
+);
+alter table training_logs enable row level security;
+drop policy if exists training_logs_read on training_logs;
+create policy training_logs_read on training_logs for select to authenticated using (true);
+drop policy if exists training_logs_write on training_logs;
+create policy training_logs_write on training_logs for all to authenticated using (player_id = auth.uid() or is_coach()) with check (player_id = auth.uid() or is_coach());

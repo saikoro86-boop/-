@@ -97,6 +97,9 @@ const SECTIONS = {
     { key: 'unit', label: '単位(秒、回、cmなど)', type: 'text' },
     { key: 'memo', label: 'メモ', type: 'textarea' }] },
   account: { label: 'アカウント', custom: true, noAdd: true, coachOnly: true, icon: '🔑', hint: 'パスワードの設定' },
+  training: { label: '自主トレ', custom: true, noAdd: true },
+  training_options: { label: '自主トレのメニュー', table: 'training_options', title: 'label', order: ['id', true], add: ['coach'], coachOnly: true, icon: '📋', hint: '選手が選ぶ選択肢を用意する', fab: '＋ メニューを追加', fields: [
+    { key: 'label', label: '内容(例: 腹筋50回、ランニング20分)', type: 'text', required: true }] },
   quiz: { label: '問題づくり', table: 'quiz_questions', title: 'question', order: ['created_at', false], add: ['coach'], icon: '🧠', hint: 'テストの問題', coachOnly: true, fab: '＋ 問題を追加', fields: [
     { key: 'level', label: '種類', type: 'select', options: ['ルール', 'シチュエーション'], noBlank: true },
     { key: 'question', label: '問題文(シチュエーション問題は状況も書く)', type: 'textarea', required: true },
@@ -105,11 +108,12 @@ const SECTIONS = {
     { key: 'diagram', label: 'イラスト(ライン判定の問題のとき)', type: 'select', noBlank: true, options: ['', 'in_line', 'in_edge', 'out_edge', 'out_gap'], names: ['なし', 'ライン上(真ん中)', 'ラインぎわ(かかっている)', 'ラインの少し外', 'ラインから離れている'] },
     { key: 'explanation', label: '解説', type: 'textarea' }] },
 };
-const MENU = ['announcements', 'events', 'news', 'videos', 'notes', 'goals', 'meetings', 'tests', 'fitness', 'quiz', 'account'];
+const MENU = ['announcements', 'events', 'news', 'videos', 'notes', 'goals', 'meetings', 'tests', 'fitness', 'quiz', 'training_options', 'account'];
 const TABS = [
   ['home', 'ホーム', 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10'],
   ['matches', '試合', 'M12 3a9 9 0 100 18 9 9 0 000-18zM4 8c4 1 6 4 6 8M20 16c-4-1-6-4-6-8'],
   ['players', '選手', 'M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c0-4 4-6 8-6s8 2 8 6'],
+  ['training', 'トレ', 'M6 7l0 10M18 7l0 10M3 12h4M17 12h4M9 12h6'],
   ...(RANK_ENABLED ? [['ranking', 'ランク', 'M5 21V11h4v10M10 21V4h4v17M15 21v-7h4v7']] : []),
   ['menu', 'メニュー', 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z'],
 ];
@@ -663,6 +667,59 @@ async function viewFitness(main, sec) {
   main.append(el('p', { class: 'muted', textContent: '各選手の最新の記録で、ランキングしています。選手のページからも、記録を見たり追加したりできます。' }), ...fitnessGroups(rows, sec));
 }
 
+// ---------- 自主トレ報告(選手が毎日メニューから選んでチェック。記録はみんなで見える) ----------
+function trainingDetail(p, rows, options) {
+  const mine = rows.filter((r) => r.player_id === p.id), byOpt = new Map();
+  for (const r of mine) byOpt.set(r.option_id, (byOpt.get(r.option_id) || 0) + 1);
+  const list = options.filter((o) => byOpt.get(o.id)).map((o) => el('div', { class: 'row' }, el('span', { class: 'grow', textContent: o.label }), el('b', { textContent: byOpt.get(o.id) + '回' })));
+  showSheet(p.name + 'さんの記録', ...(list.length ? list : [el('div', { class: 'muted', textContent: 'まだ記録がありません' })]));
+}
+function trainingRanking(rows, options) {
+  const period = state.trainPeriod || (state.trainPeriod = 'month'), ym = todayJst().slice(0, 7);
+  const filtered = period === 'month' ? rows.filter((r) => (r.done_on || '').startsWith(ym)) : rows;
+  const counts = new Map();
+  for (const r of filtered) counts.set(r.player_id, (counts.get(r.player_id) || 0) + 1);
+  const entries = members().map((p) => ({ p, n: counts.get(p.id) || 0 })).sort((a, b) => b.n - a.n);
+  const top = entries[0]?.n || 0;
+  const card = el('div', { class: 'card' }, el('h3', { textContent: 'みんなの記録' }),
+    el('div', { class: 'chips' },
+      el('button', { class: 'pill' + (period === 'month' ? ' on' : ''), type: 'button', textContent: '今月', onclick: () => { state.trainPeriod = 'month'; render(); } }),
+      el('button', { class: 'pill' + (period === 'all' ? ' on' : ''), type: 'button', textContent: '全期間', onclick: () => { state.trainPeriod = 'all'; render(); } })));
+  entries.forEach(({ p, n }, i) => {
+    const pct = top ? n / top * 100 : 0;
+    card.append(el('button', { class: 'bar', type: 'button', onclick: () => trainingDetail(p, filtered, options) },
+      el('span', { class: 'rk', textContent: i + 1 + '位' }),
+      el('span', { class: 'nm', textContent: p.name }),
+      el('span', { class: 'track' }, el('span', { class: 'fill', style: `display:block;width:${Math.max(n ? 4 : 0, Math.round(pct))}%` })),
+      el('span', { class: 'v', textContent: n + '回' })));
+  });
+  return card;
+}
+async function viewTraining(main) {
+  const [{ data: opts }, { data: logs }] = await Promise.all([q('training_options', 'id', true), sb.from('training_logs').select('*')]);
+  const options = opts || [], rows = logs || [], today = todayJst();
+  if (!isCoach()) {
+    if (!options.length) main.append(empty('🏋️', '選手が選べるメニューがまだありません。コーチに追加をお願いしてください。'));
+    else {
+      const mine = rows.filter((r) => r.player_id === state.me.id && r.done_on === today);
+      main.append(el('p', { class: 'muted', textContent: '今日やったものを選んでください(押すと取り消せます)。' }),
+        el('div', { class: 'card chips' }, options.map((o) => {
+          const on = mine.some((r) => r.option_id === o.id);
+          return el('button', { class: 'pill' + (on ? ' on' : ''), type: 'button', textContent: o.label, onclick: async () => {
+            if (on) await sb.from('training_logs').delete().eq('player_id', state.me.id).eq('option_id', o.id).eq('done_on', today);
+            else await sb.from('training_logs').insert({ option_id: o.id, done_on: today });
+            render();
+          } });
+        })));
+    }
+  } else {
+    const ps = members(), did = new Set(rows.filter((r) => r.done_on === today).map((r) => r.player_id)), not = ps.filter((p) => !did.has(p.id));
+    main.append(el('div', { class: 'card' }, el('h3', { textContent: `今日の報告: ${ps.length - not.length}/${ps.length}` }),
+      not.length ? el('div', {}, el('b', { class: 'muted', textContent: 'まだの人: ' }), not.map((p) => chip(p.name))) : el('p', { class: 'muted', textContent: '全員、報告ずみです。' })));
+  }
+  if (options.length) main.append(trainingRanking(rows, options));
+}
+
 // ---------- お知らせ(コーチ → チーム) ----------
 const visibleTo = (a) => isCoach() || !a.team_ids?.length || a.team_ids.includes(state.me.team_id);
 const recipientsOf = (a) => members().filter((p) => (!a.team_ids?.length || a.team_ids.includes(p.team_id)));
@@ -1080,7 +1137,8 @@ async function render() {
   else if (key === 'matches') await viewMatches(main, sec); else if (key === 'players') await viewPlayers(main, sec);
   else if (key === 'announcements') await viewAnnouncements(main, sec); else if (key === 'events') await viewEvents(main, sec);
   else if (key === 'account') viewAccount(main);
-  else if (key === 'tests') await viewTests(main, sec); else if (key === 'fitness') await viewFitness(main, sec); else if (sec) await viewList(main, key, sec);
+  else if (key === 'tests') await viewTests(main, sec); else if (key === 'fitness') await viewFitness(main, sec);
+  else if (key === 'training') await viewTraining(main); else if (sec) await viewList(main, key, sec);
   if (token !== state.token) return; // 画面を移動した後の古い結果は捨てる
   const fabSec = key === 'home' ? (canAdd(SECTIONS.matches) ? SECTIONS.matches : null) : canAdd(sec) ? sec : null;
   $('fab').hidden = !fabSec || !!state.quiz; if (fabSec) { $('fab').textContent = fabSec.fab; $('fab').onclick = () => openSheet(fabSec); }
