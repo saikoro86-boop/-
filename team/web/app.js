@@ -83,7 +83,7 @@ const SECTIONS = {
     { key: 'title', label: 'テーマ', type: 'text', required: true },
     { key: 'body', label: '内容', type: 'textarea' },
     { key: 'decisions', label: '決まったこと', type: 'textarea' }] },
-  tests: { label: 'テスト', table: 'tests', title: 'title', order: ['taken_on', false], noAdd: true, icon: '✅', hint: 'ルールと判断力', fields: [
+  tests: { label: 'テニステスト', table: 'tests', title: 'title', order: ['taken_on', false], noAdd: true, icon: '✅', hint: 'ルールと判断力・問題づくり', fields: [
     { key: 'taken_on', label: '実施日', type: 'date', required: true },
     { key: 'title', label: 'テスト名', type: 'text', required: true },
     { key: 'kind', label: '種類', type: 'select', options: ['ルール', 'シチュエーション'] },
@@ -97,8 +97,8 @@ const SECTIONS = {
     { key: 'unit', label: '単位(秒、回、cmなど)', type: 'text' },
     { key: 'memo', label: 'メモ', type: 'textarea' }] },
   account: { label: 'アカウント', custom: true, noAdd: true, coachOnly: true, icon: '🔑', hint: 'パスワードの設定' },
-  training: { label: '自主トレ', custom: true, noAdd: true, icon: '🏋️', hint: '今日やった回数を記録' },
-  training_options: { label: '自主トレのメニュー', table: 'training_options', title: 'label', order: ['id', true], add: ['coach'], coachOnly: true, icon: '📋', hint: '選手が選ぶ選択肢を用意する', fab: '＋ メニューを追加', fields: [
+  training: { label: 'トレーニング', custom: true, noAdd: true, icon: '🏋️', hint: '自主トレの記録・体力テスト' },
+  training_options: { label: '自主トレのメニュー', table: 'training_options', title: 'label', order: ['id', true], noDelete: false, fields: [
     { key: 'label', label: '内容(例: 腹筋50回、ランニング20分)', type: 'text', required: true }] },
   quiz: { label: '問題づくり', table: 'quiz_questions', title: 'question', order: ['created_at', false], add: ['coach'], icon: '🧠', hint: 'テストの問題', coachOnly: true, fab: '＋ 問題を追加', fields: [
     { key: 'level', label: '種類', type: 'select', options: ['ルール', 'シチュエーション'], noBlank: true },
@@ -108,7 +108,7 @@ const SECTIONS = {
     { key: 'diagram', label: 'イラスト(ライン判定の問題のとき)', type: 'select', noBlank: true, options: ['', 'in_line', 'in_edge', 'out_edge', 'out_gap'], names: ['なし', 'ライン上(真ん中)', 'ラインぎわ(かかっている)', 'ラインの少し外', 'ラインから離れている'] },
     { key: 'explanation', label: '解説', type: 'textarea' }] },
 };
-const MENU = ['training', 'announcements', 'events', 'news', 'videos', 'notes', 'goals', 'meetings', 'tests', 'fitness', 'quiz', 'training_options', 'account'];
+const MENU = ['training', 'announcements', 'events', 'news', 'videos', 'notes', 'goals', 'meetings', 'tests', 'account'];
 const TABS = [
   ['home', 'ホーム', 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10'],
   ['matches', '試合', 'M12 3a9 9 0 100 18 9 9 0 000-18zM4 8c4 1 6 4 6 8M20 16c-4-1-6-4-6-8'],
@@ -710,11 +710,23 @@ function trainingRow(o, cur, today) {
         el('button', { class: 'step-btn', type: 'button', 'aria-label': '増やす', textContent: '＋', onclick: step(1) }))),
     memo);
 }
+// 新しいメニューをその場で追加する小さな入力欄(選手もコーチも使える。チーム全員の選択肢に入る)
+function trainingAddBox() {
+  const input = el('input', { type: 'text', placeholder: '新しいメニュー(例: 縄跳び10分)' });
+  const msg = el('p', { class: 'msg' });
+  const add = async () => {
+    const label = input.value.trim(); if (!label) return;
+    const { error } = await sb.from('training_options').insert({ label });
+    if (error) { msg.textContent = '追加できませんでした'; return; }
+    input.value = ''; render();
+  };
+  return el('div', { class: 'card train-add' }, el('div', { class: 'train-add-row' }, input, el('button', { class: 'btn ball', type: 'button', textContent: '＋ 追加', onclick: add })), msg);
+}
 async function viewTraining(main) {
-  const [{ data: opts }, { data: logs }] = await Promise.all([q('training_options', 'id', true), sb.from('training_logs').select('*')]);
+  const [{ data: opts }, { data: logs }, { data: fit }] = await Promise.all([q('training_options', 'id', true), sb.from('training_logs').select('*'), q('fitness_records', 'taken_on', false)]);
   const options = opts || [], rows = logs || [], today = todayJst();
   if (!isCoach()) {
-    if (!options.length) main.append(empty('🏋️', '選手が選べるメニューがまだありません。コーチに追加をお願いしてください。'));
+    if (!options.length) main.append(empty('🏋️', 'まだメニューがありません。下から追加できます。'));
     else {
       const mine = rows.filter((r) => r.player_id === state.me.id && r.done_on === today);
       main.append(el('p', { class: 'muted', textContent: '今日やった回数を入れてください(あとで変えられます)。' }),
@@ -724,8 +736,16 @@ async function viewTraining(main) {
     const ps = members(), did = new Set(rows.filter((r) => r.done_on === today && r.count > 0).map((r) => r.player_id)), not = ps.filter((p) => !did.has(p.id));
     main.append(el('div', { class: 'card' }, el('h3', { textContent: `今日の報告: ${ps.length - not.length}/${ps.length}` }),
       not.length ? el('div', {}, el('b', { class: 'muted', textContent: 'まだの人: ' }), not.map((p) => chip(p.name))) : el('p', { class: 'muted', textContent: '全員、報告ずみです。' })));
+    if (options.length) main.append(el('div', { class: 'card' }, el('h3', { textContent: 'メニュー一覧(押すと編集できます)' }),
+      ...options.map((o) => el('button', { class: 'fit-row', type: 'button', onclick: () => openSheet(SECTIONS.training_options, o) },
+        el('span', { textContent: o.label }), el('span', { class: 'muted', textContent: '編集 ›' })))));
   }
+  main.append(trainingAddBox());
   if (options.length) main.append(trainingRanking(rows, options));
+  main.append(el('h2', { class: 'sec', textContent: '体力テスト' }));
+  const fitRows = fit || [];
+  if (fitRows.length) main.append(el('p', { class: 'muted', textContent: '各選手の最新の記録で、ランキングしています。選手のページからも、記録を見たり追加したりできます。' }), ...fitnessGroups(fitRows, SECTIONS.fitness));
+  else main.append(empty('💪', 'まだ記録がありません。'));
 }
 
 // ---------- お知らせ(コーチ → チーム) ----------
@@ -1091,6 +1111,10 @@ async function viewTests(main, sec) {
   })));
   main.append(el('h2', { class: 'sec', textContent: 'みんなの結果' }));
   if (rs?.length) main.append(...testGroups(rs, sec)); else main.append(empty('✅', 'まだ結果がありません。'));
+  if (isCoach()) {
+    main.append(el('h2', { class: 'sec', textContent: '問題一覧(コーチ用。右下のボタンから追加できます)' }));
+    if (qs?.length) qs.forEach((r) => main.append(genericCard('quiz', r, SECTIONS.quiz))); else main.append(empty('🧠', 'まだ問題がありません。'));
+  }
 }
 
 async function viewList(main, key, sec) {
@@ -1148,7 +1172,7 @@ async function render() {
   else if (key === 'tests') await viewTests(main, sec); else if (key === 'fitness') await viewFitness(main, sec);
   else if (key === 'training') await viewTraining(main); else if (sec) await viewList(main, key, sec);
   if (token !== state.token) return; // 画面を移動した後の古い結果は捨てる
-  const fabSec = key === 'home' ? (canAdd(SECTIONS.matches) ? SECTIONS.matches : null) : canAdd(sec) ? sec : null;
+  const fabSec = key === 'home' ? (canAdd(SECTIONS.matches) ? SECTIONS.matches : null) : key === 'tests' ? (isCoach() ? SECTIONS.quiz : null) : canAdd(sec) ? sec : null;
   $('fab').hidden = !fabSec || !!state.quiz; if (fabSec) { $('fab').textContent = fabSec.fab; $('fab').onclick = () => openSheet(fabSec); }
   if (state.flash) { main.prepend(el('p', { class: 'flash', textContent: state.flash })); state.flash = null; } // 保存した直後などの、一度だけのお知らせ
   $('main').replaceChildren(main); state.shown = key;

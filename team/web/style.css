@@ -154,6 +154,9 @@ h2.sec a { font: 700 13px var(--font-b); text-decoration: none; letter-spacing: 
 .step-btn { width: 36px; height: 36px; flex: none; padding: 0; border-radius: 10px; border: 1px solid var(--line); background: var(--chip); color: var(--text); font: 800 18px var(--font-b); line-height: 1; cursor: pointer; }
 .step-n { min-width: 26px; text-align: center; font: 800 18px var(--font-d); }
 .train-card input[type="text"] { min-height: 40px; font-size: 14px; }
+.train-add-row { display: flex; gap: 8px; align-items: center; }
+.train-add-row input { flex: 1 1 auto; min-width: 0; }
+.train-add-row .btn { flex: none; padding: 8px 16px; }
 
 /* ボタン・フォーム */
 .btn { min-height: 44px; padding: 8px 20px; border-radius: 22px; border: 0; background: var(--text); color: var(--bg); font-weight: 800; cursor: pointer; }

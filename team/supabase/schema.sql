@@ -411,7 +411,12 @@ alter table training_options enable row level security;
 drop policy if exists training_options_read on training_options;
 create policy training_options_read on training_options for select to authenticated using (true);
 drop policy if exists training_options_write on training_options;
-create policy training_options_write on training_options for all to authenticated using (is_coach()) with check (is_coach());
+drop policy if exists training_options_insert on training_options;
+create policy training_options_insert on training_options for insert to authenticated with check (true); -- 選手も、自分でやったメニューを追加できる(チーム全員の選択肢に入る)
+drop policy if exists training_options_modify on training_options;
+create policy training_options_modify on training_options for update to authenticated using (is_coach()) with check (is_coach());
+drop policy if exists training_options_delete on training_options;
+create policy training_options_delete on training_options for delete to authenticated using (is_coach());
 
 create table if not exists training_logs (
   id bigint generated always as identity primary key,
