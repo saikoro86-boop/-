@@ -230,3 +230,11 @@ test("/ingest-data: まだ何も無ければ null。ブラウザ用の Origin �
   assert.equal(g.status, 200);
   assert.equal(await g.json(), null);
 });
+
+test("/ingest-data: KV の中身が壊れていても落ちずに null(ビルド側は「まだ届いていない」として扱える)", async () => {
+  const kv = fakeKV();
+  await kv.put("kashikan", "これは JSON ではない");
+  const g = await worker.fetch(new Request("https://w.example/ingest-data"), { ...env, INGEST: kv } as typeof env);
+  assert.equal(g.status, 200);
+  assert.equal(await g.json(), null);
+});
