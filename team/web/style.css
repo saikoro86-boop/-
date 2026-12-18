@@ -32,8 +32,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* ヘッダー */
 /* 立ち上げ画面: データを読み込む間、ロゴを少し見せてからホームへ */
 .splash { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: var(--hero-b); transition: opacity .25s ease; }
-.splash img { width: 88px; height: 88px; border-radius: 20px; box-shadow: var(--shadow); }
-.splash b { font: 800 20px var(--font-d); letter-spacing: .2em; color: #fff; }
+.splash img { width: 160px; height: 160px; border-radius: 32px; box-shadow: var(--shadow); }
+.splash b { font: 800 26px var(--font-d); letter-spacing: .2em; color: #fff; }
 .splash.hide { opacity: 0; pointer-events: none; }
 header { max-width: 720px; margin: 0 auto; padding: 16px 0 8px; display: flex; align-items: center; gap: 10px; }
 .brand { display: flex; align-items: center; gap: 6px; font: 800 13px var(--font-d); letter-spacing: .18em; color: var(--sub); }
