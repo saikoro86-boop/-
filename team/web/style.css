@@ -147,6 +147,13 @@ h2.sec a { font: 700 13px var(--font-b); text-decoration: none; letter-spacing: 
 .price .yen { font: 800 22px var(--font-d); } .price.best .yen { color: var(--win); }
 .fit-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 44px; padding: 4px 0; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; cursor: pointer; }
 .fit-row:first-of-type { border-top: 0; }
+.train-card { display: flex; flex-direction: column; gap: 8px; }
+.train-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.train-label { font-weight: 700; flex: 1 1 auto; min-width: 0; }
+.stepper { display: flex; align-items: center; gap: 8px; flex: none; }
+.step-btn { width: 36px; height: 36px; flex: none; padding: 0; border-radius: 10px; border: 1px solid var(--line); background: var(--chip); color: var(--text); font: 800 18px var(--font-b); line-height: 1; cursor: pointer; }
+.step-n { min-width: 26px; text-align: center; font: 800 18px var(--font-d); }
+.train-card input[type="text"] { min-height: 40px; font-size: 14px; }
 
 /* ボタン・フォーム */
 .btn { min-height: 44px; padding: 8px 20px; border-radius: 22px; border: 0; background: var(--text); color: var(--bg); font-weight: 800; cursor: pointer; }

@@ -97,7 +97,7 @@ const SECTIONS = {
     { key: 'unit', label: '単位(秒、回、cmなど)', type: 'text' },
     { key: 'memo', label: 'メモ', type: 'textarea' }] },
   account: { label: 'アカウント', custom: true, noAdd: true, coachOnly: true, icon: '🔑', hint: 'パスワードの設定' },
-  training: { label: '自主トレ', custom: true, noAdd: true },
+  training: { label: '自主トレ', custom: true, noAdd: true, icon: '🏋️', hint: '今日やった回数を記録' },
   training_options: { label: '自主トレのメニュー', table: 'training_options', title: 'label', order: ['id', true], add: ['coach'], coachOnly: true, icon: '📋', hint: '選手が選ぶ選択肢を用意する', fab: '＋ メニューを追加', fields: [
     { key: 'label', label: '内容(例: 腹筋50回、ランニング20分)', type: 'text', required: true }] },
   quiz: { label: '問題づくり', table: 'quiz_questions', title: 'question', order: ['created_at', false], add: ['coach'], icon: '🧠', hint: 'テストの問題', coachOnly: true, fab: '＋ 問題を追加', fields: [
@@ -108,12 +108,11 @@ const SECTIONS = {
     { key: 'diagram', label: 'イラスト(ライン判定の問題のとき)', type: 'select', noBlank: true, options: ['', 'in_line', 'in_edge', 'out_edge', 'out_gap'], names: ['なし', 'ライン上(真ん中)', 'ラインぎわ(かかっている)', 'ラインの少し外', 'ラインから離れている'] },
     { key: 'explanation', label: '解説', type: 'textarea' }] },
 };
-const MENU = ['announcements', 'events', 'news', 'videos', 'notes', 'goals', 'meetings', 'tests', 'fitness', 'quiz', 'training_options', 'account'];
+const MENU = ['training', 'announcements', 'events', 'news', 'videos', 'notes', 'goals', 'meetings', 'tests', 'fitness', 'quiz', 'training_options', 'account'];
 const TABS = [
   ['home', 'ホーム', 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10'],
   ['matches', '試合', 'M12 3a9 9 0 100 18 9 9 0 000-18zM4 8c4 1 6 4 6 8M20 16c-4-1-6-4-6-8'],
   ['players', '選手', 'M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c0-4 4-6 8-6s8 2 8 6'],
-  ['training', 'トレ', 'M6 7l0 10M18 7l0 10M3 12h4M17 12h4M9 12h6'],
   ...(RANK_ENABLED ? [['ranking', 'ランク', 'M5 21V11h4v10M10 21V4h4v17M15 21v-7h4v7']] : []),
   ['menu', 'メニュー', 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z'],
 ];
@@ -667,10 +666,10 @@ async function viewFitness(main, sec) {
   main.append(el('p', { class: 'muted', textContent: '各選手の最新の記録で、ランキングしています。選手のページからも、記録を見たり追加したりできます。' }), ...fitnessGroups(rows, sec));
 }
 
-// ---------- 自主トレ報告(選手が毎日メニューから選んでチェック。記録はみんなで見える) ----------
+// ---------- 自主トレ報告(選手が毎日メニューごとに回数とメモを記録。回数はみんなで見える) ----------
 function trainingDetail(p, rows, options) {
   const mine = rows.filter((r) => r.player_id === p.id), byOpt = new Map();
-  for (const r of mine) byOpt.set(r.option_id, (byOpt.get(r.option_id) || 0) + 1);
+  for (const r of mine) byOpt.set(r.option_id, (byOpt.get(r.option_id) || 0) + (r.count || 0));
   const list = options.filter((o) => byOpt.get(o.id)).map((o) => el('div', { class: 'row' }, el('span', { class: 'grow', textContent: o.label }), el('b', { textContent: byOpt.get(o.id) + '回' })));
   showSheet(p.name + 'さんの記録', ...(list.length ? list : [el('div', { class: 'muted', textContent: 'まだ記録がありません' })]));
 }
@@ -678,7 +677,7 @@ function trainingRanking(rows, options) {
   const period = state.trainPeriod || (state.trainPeriod = 'month'), ym = todayJst().slice(0, 7);
   const filtered = period === 'month' ? rows.filter((r) => (r.done_on || '').startsWith(ym)) : rows;
   const counts = new Map();
-  for (const r of filtered) counts.set(r.player_id, (counts.get(r.player_id) || 0) + 1);
+  for (const r of filtered) counts.set(r.player_id, (counts.get(r.player_id) || 0) + (r.count || 0));
   const entries = members().map((p) => ({ p, n: counts.get(p.id) || 0 })).sort((a, b) => b.n - a.n);
   const top = entries[0]?.n || 0;
   const card = el('div', { class: 'card' }, el('h3', { textContent: 'みんなの記録' }),
@@ -695,6 +694,22 @@ function trainingRanking(rows, options) {
   });
   return card;
 }
+// メニュー1つぶんの、回数(増減ボタン)とメモの入力欄。変えるたびに自動で保存する
+function trainingRow(o, cur, today) {
+  let val = cur?.count || 0;
+  const nSpan = el('span', { class: 'step-n', textContent: val });
+  const memo = el('input', { type: 'text', placeholder: 'メモ(任意)', value: cur?.memo || '' });
+  const save = () => sb.from('training_logs').upsert({ option_id: o.id, done_on: today, count: val, memo: memo.value || null }, { onConflict: 'player_id,option_id,done_on' });
+  const step = (d) => () => { val = Math.max(0, val + d); nSpan.textContent = val; save(); };
+  memo.addEventListener('change', save);
+  return el('div', { class: 'card train-card' },
+    el('div', { class: 'train-row' }, el('span', { class: 'train-label', textContent: o.label }),
+      el('div', { class: 'stepper' },
+        el('button', { class: 'step-btn', type: 'button', 'aria-label': '減らす', textContent: '−', onclick: step(-1) }),
+        nSpan,
+        el('button', { class: 'step-btn', type: 'button', 'aria-label': '増やす', textContent: '＋', onclick: step(1) }))),
+    memo);
+}
 async function viewTraining(main) {
   const [{ data: opts }, { data: logs }] = await Promise.all([q('training_options', 'id', true), sb.from('training_logs').select('*')]);
   const options = opts || [], rows = logs || [], today = todayJst();
@@ -702,18 +717,11 @@ async function viewTraining(main) {
     if (!options.length) main.append(empty('🏋️', '選手が選べるメニューがまだありません。コーチに追加をお願いしてください。'));
     else {
       const mine = rows.filter((r) => r.player_id === state.me.id && r.done_on === today);
-      main.append(el('p', { class: 'muted', textContent: '今日やったものを選んでください(押すと取り消せます)。' }),
-        el('div', { class: 'card chips' }, options.map((o) => {
-          const on = mine.some((r) => r.option_id === o.id);
-          return el('button', { class: 'pill' + (on ? ' on' : ''), type: 'button', textContent: o.label, onclick: async () => {
-            if (on) await sb.from('training_logs').delete().eq('player_id', state.me.id).eq('option_id', o.id).eq('done_on', today);
-            else await sb.from('training_logs').insert({ option_id: o.id, done_on: today });
-            render();
-          } });
-        })));
+      main.append(el('p', { class: 'muted', textContent: '今日やった回数を入れてください(あとで変えられます)。' }),
+        ...options.map((o) => trainingRow(o, mine.find((r) => r.option_id === o.id), today)));
     }
   } else {
-    const ps = members(), did = new Set(rows.filter((r) => r.done_on === today).map((r) => r.player_id)), not = ps.filter((p) => !did.has(p.id));
+    const ps = members(), did = new Set(rows.filter((r) => r.done_on === today && r.count > 0).map((r) => r.player_id)), not = ps.filter((p) => !did.has(p.id));
     main.append(el('div', { class: 'card' }, el('h3', { textContent: `今日の報告: ${ps.length - not.length}/${ps.length}` }),
       not.length ? el('div', {}, el('b', { class: 'muted', textContent: 'まだの人: ' }), not.map((p) => chip(p.name))) : el('p', { class: 'muted', textContent: '全員、報告ずみです。' })));
   }

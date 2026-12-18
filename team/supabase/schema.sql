@@ -418,6 +418,8 @@ create table if not exists training_logs (
   player_id uuid not null default auth.uid() references profiles on delete cascade,
   option_id bigint not null references training_options on delete restrict, -- 記録のある選択肢は消せない(過去の記録を壊さないため)
   done_on date not null,
+  count integer not null default 0 check (count >= 0), -- その日・その選択肢を何回やったか
+  memo text, -- その日・その選択肢だけのひとこと(本人とコーチの振り返りメモとは別)
   created_at timestamptz not null default now(),
   unique (player_id, option_id, done_on)
 );
