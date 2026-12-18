@@ -164,7 +164,15 @@ export default {
         // ビルドが、取り込んだデータを読む(公開データなので、合言葉は不要)
         if (request.method === "GET" && path0 === "/ingest-data") {
             const raw = env.INGEST ? await env.INGEST.get("kashikan") : null;
-            return json(raw ? JSON.parse(raw) : null, 200, "*");
+            if (!raw)
+                return json(null, 200, "*");
+            try {
+                return json(JSON.parse(raw), 200, "*");
+            }
+            catch {
+                // KV の中身が壊れていても、ビルド側はもともと null を「まだ届いていない」として安全に扱う
+                return json(null, 200, "*");
+            }
         }
         const origin = request.headers.get("origin");
         // 画面を置いているサイト以外からは、受け付けない
