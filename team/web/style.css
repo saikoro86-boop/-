@@ -32,7 +32,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* ヘッダー */
 /* 立ち上げ画面: データを読み込む間、ロゴを少し見せてからホームへ */
 .splash { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: #203e26; transition: opacity .25s ease; } /* ロゴの背景色そのものに合わせて、境目が出ないようにする */
-.splash img { width: min(56vw, 180px); height: min(56vw, 180px); } /* 元データが512pxまでなので、retina画面で粗く見えない大きさに抑える */
+.splash img { width: min(88vw, 400px); height: min(88vw, 400px); } /* 元データは512pxまでなので、この大きさだと精細な画面では少し柔らかく見える(より高解像度のロゴ元データがあれば差し替え可) */
 .splash.hide { opacity: 0; pointer-events: none; }
 header { max-width: 720px; margin: 0 auto; padding: 16px 0 8px; display: flex; align-items: center; gap: 10px; }
 .brand { display: flex; align-items: center; gap: 6px; font: 800 13px var(--font-d); letter-spacing: .18em; color: var(--sub); }
