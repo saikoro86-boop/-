@@ -300,7 +300,7 @@ function openSheet(sec, row, presets) {
     // ほかのコーチのコードを発行・再発行できるのは、本人と監督だけ(選手のコードは、どのコーチでも出せる)
     if (row.role !== 'coach' || state.me.is_director)
       actions.append(el('button', { class: 'btn', type: 'button', textContent: 'コードを再発行', onclick: () => adminPlayer('reissue', row, msg) }));
-    if (row.active !== false) actions.append(el('button', { class: 'btn danger', type: 'button', textContent: '退部にする', onclick: () => { if (confirm('退部にしますか?(ログインできなくなります。記録は残ります)')) adminPlayer('retire', row, msg); } }));
+    if (row.active !== false) actions.append(el('button', { class: 'btn danger', type: 'button', textContent: '退部にする', onclick: () => confirmRetire(sec, row) }));
   }
   form.append(msg, actions);
   form.addEventListener('submit', async (e) => {
@@ -360,6 +360,17 @@ function showCredentials(name, email, password) {
     el('div', { class: 'actions' }, copy, el('button', { class: 'btn ball', type: 'button', textContent: '閉じる', onclick: () => { closeSheet(); render(); } })));
 }
 // コードの再発行・退部(コーチだけ。サーバー側の処理でもコーチかどうかを確かめる)
+// 退部は取り消しにくい操作なので、ボタン→確認画面→実行、の2段階にする(押し間違い防止)
+function confirmRetire(sec, row) {
+  const confirmMsg = el('p', { class: 'msg' });
+  showSheet('本当に退部にしますか?',
+    el('p', {}, el('b', { textContent: row.name }), txt('さんを退部にします。')),
+    el('p', { class: 'muted' }, txt('ログインできなくなります(今の端末も、最大1時間ほどで止まります)。試合などの記録は残り、コーチは見られます。')),
+    confirmMsg,
+    el('div', { class: 'actions' },
+      el('button', { class: 'btn danger', type: 'button', textContent: 'はい、退部にする', onclick: () => adminPlayer('retire', row, confirmMsg) }),
+      el('button', { class: 'ghost', type: 'button', textContent: 'キャンセル', onclick: () => openSheet(sec, row) })));
+}
 async function adminPlayer(action, p, msg) {
   msg.textContent = '処理中…';
   const { data, error } = await sb.functions.invoke('player-admin', { body: { action, player_id: p.id } });
