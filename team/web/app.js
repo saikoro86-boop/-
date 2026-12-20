@@ -920,29 +920,49 @@ async function viewHome(main) {
 async function viewMatches(main, sec) {
   const { data } = await q('matches', 'played_on', false);
   const all = data || [];
+  const { data: srcs } = await sb.from('result_sources').select('tournament, title, url, file_path').order('id');
   // 絞り込み: 全員 / 自分(コーチ以外) / 選手1人。選手が退部などで消えていたら、全員に戻す
   const ps = members().slice().sort((a, b) => a.name.localeCompare(b.name, 'ja'));
   if (state.filter !== 'all' && state.filter !== 'mine' && !ps.some((p) => p.id === state.filter)) state.filter = 'all';
-  const who = state.filter === 'mine' ? state.me.id : state.filter === 'all' ? null : state.filter;
-  const rows = who ? all.filter((x) => involves(x, who)) : all;
-  const pick = el('select', { class: 'pick', 'aria-label': '選手で絞り込む', onchange: (e) => { state.filter = e.target.value; render(); } },
+  const pick = el('select', { class: 'pick', 'aria-label': '選手で絞り込む', onchange: (e) => { state.filter = e.target.value; draw(); } },
     el('option', { value: 'all', textContent: '全員' }),
     isCoach() ? null : el('option', { value: 'mine', textContent: '自分' }),
     ps.map((p) => el('option', { value: p.id, textContent: p.name })));
   pick.value = state.filter;
-  main.append(el('div', { class: 'chips' }, pick,
+  const tourPick = el('select', { class: 'pick', 'aria-label': '大会で絞り込む' });
+  tourPick.addEventListener('change', (e) => { state.matchTournament = e.target.value; draw(); });
+  const search = el('input', { type: 'search', placeholder: '相手・対戦校・大会名で検索', value: state.matchSearch || '' });
+  search.addEventListener('input', () => { state.matchSearch = search.value; draw(); });
+  const list = el('div');
+  main.append(el('div', { class: 'chips' }, pick, tourPick,
     canAdd(sec) ? el('button', { class: 'pill', type: 'button', style: 'margin-left:auto', textContent: '📋 まとめて記録', onclick: () => openBatchMatches() }) : null,
-    canAdd(sec) ? el('button', { class: 'pill', type: 'button', textContent: '📥 シートから取り込み', onclick: openImportMatches }) : null));
-  if (!rows.length) { main.append(empty('🎾', 'まだ記録がありません。')); return; }
-  // 大会ごとにまとめる。新しい大会から2つだけ開いておき、残りは見出しの勝敗だけ見えるようにする
-  const { data: srcs } = await sb.from('result_sources').select('tournament, title, url, file_path').order('id');
-  window.TeamLogic.groupByTournament(rows).forEach((g, i) => {
-    const d = el('details', { class: 'tour', open: i < 2 },
-      el('summary', {}, el('span', { class: 'tn', textContent: g.name }), el('span', { class: 'tr', textContent: `${g.w}勝${g.l}敗` })),
-      sourceLinks((srcs || []).filter((r) => r.tournament === g.name)),
-      g.matches.map((x) => matchCard(x, sec, true)));
-    main.append(d);
-  });
+    canAdd(sec) ? el('button', { class: 'pill', type: 'button', textContent: '📥 シートから取り込み', onclick: openImportMatches }) : null),
+    el('div', { style: 'margin-top:10px' }, search), list);
+
+  // 絞り込み・検索(ネットには繋がず、手元のデータの中だけで探す。検索欄の文字を打つたびに、ここだけ描き直す)
+  function draw() {
+    const who = state.filter === 'mine' ? state.me.id : state.filter === 'all' ? null : state.filter;
+    let rows = who ? all.filter((x) => involves(x, who)) : all;
+    // 大会のプルダウンは、新しい大会から時系列で並べる(選手の絞り込みに合わせて、候補も変わる)
+    const groupsAll = window.TeamLogic.groupByTournament(rows);
+    if (state.matchTournament && !groupsAll.some((g) => g.name === state.matchTournament)) state.matchTournament = '';
+    tourPick.replaceChildren(el('option', { value: '', textContent: 'すべての大会' }), groupsAll.map((g) => el('option', { value: g.name, textContent: g.name })));
+    tourPick.value = state.matchTournament || '';
+    if (state.matchTournament) rows = rows.filter((m) => (String(m.tournament || '').trim() || 'その他') === state.matchTournament);
+    const term = (state.matchSearch || '').trim().toLowerCase();
+    if (term) rows = rows.filter((m) => [m.opponent, m.opponent_school, m.tournament, playerOf(m.player_id)?.name, playerOf(m.partner_id)?.name]
+      .some((t) => String(t || '').toLowerCase().includes(term)));
+    list.replaceChildren();
+    if (!rows.length) { list.append(empty('🎾', all.length ? '見つかりませんでした。' : 'まだ記録がありません。')); return; }
+    // 大会ごとにまとめる。新しい大会から2つだけ開いておき、残りは見出しの勝敗だけ見えるようにする
+    window.TeamLogic.groupByTournament(rows).forEach((g, i) => {
+      list.append(el('details', { class: 'tour', open: i < 2 },
+        el('summary', {}, el('span', { class: 'tn', textContent: g.name }), el('span', { class: 'tr', textContent: `${g.w}勝${g.l}敗` })),
+        sourceLinks((srcs || []).filter((r) => r.tournament === g.name)),
+        g.matches.map((x) => matchCard(x, sec, true))));
+    });
+  }
+  draw();
 }
 // 大会の結果PDFへのリンク。コーチは、こちらで保存した写し(公式から消えても残る)を開く。選手は公式のPDFを開く
 function sourceLinks(list) {
