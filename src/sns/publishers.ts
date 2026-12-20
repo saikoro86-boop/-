@@ -13,9 +13,20 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** Meta系API(Threads / Instagram)への POST。エラー時は API のメッセージをそのまま投げる */
-async function graphPost(url: string, params: Record<string, string>): Promise<{ id: string }> {
-  const res = await fetch(`${url}?${new URLSearchParams(params)}`, { method: "POST" });
+/**
+ * Meta系API(Threads / Instagram)への POST。エラー時は API のメッセージをそのまま投げる。
+ * access_token は URL ではなく Authorization ヘッダーで送る(アクセスログ等に残らないようにするため)。
+ */
+async function graphPost(
+  url: string,
+  params: Record<string, string>,
+  accessToken: string
+): Promise<{ id: string }> {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { authorization: `Bearer ${accessToken}` },
+    body: new URLSearchParams(params),
+  });
   const body = (await res.json()) as { id?: string; error?: { message?: string } };
   if (!res.ok || !body.id) {
     throw new Error(`${res.status} ${body.error?.message ?? JSON.stringify(body)}`);
@@ -60,19 +71,19 @@ async function postToThreads(draft: Draft): Promise<string> {
   const accessToken = requireEnv("THREADS_ACCESS_TOKEN");
   const base = `https://graph.threads.net/v1.0/${userId}`;
 
-  const container = await graphPost(`${base}/threads`, {
-    media_type: draft.imageUrl ? "IMAGE" : "TEXT",
-    text: draft.text,
-    ...(draft.imageUrl ? { image_url: draft.imageUrl } : {}),
-    access_token: accessToken,
-  });
+  const container = await graphPost(
+    `${base}/threads`,
+    {
+      media_type: draft.imageUrl ? "IMAGE" : "TEXT",
+      text: draft.text,
+      ...(draft.imageUrl ? { image_url: draft.imageUrl } : {}),
+    },
+    accessToken
+  );
   // 画像付きはサーバー側の処理待ちが必要(公式ドキュメントの推奨は約30秒)
   if (draft.imageUrl) await sleep(30_000);
 
-  const published = await graphPost(`${base}/threads_publish`, {
-    creation_id: container.id,
-    access_token: accessToken,
-  });
+  const published = await graphPost(`${base}/threads_publish`, { creation_id: container.id }, accessToken);
   return published.id;
 }
 
@@ -84,27 +95,28 @@ async function postToInstagram(draft: Draft): Promise<string> {
   const accessToken = requireEnv("INSTAGRAM_ACCESS_TOKEN");
   const graphBase = process.env.INSTAGRAM_GRAPH_BASE ?? "https://graph.facebook.com/v21.0";
 
-  const container = await graphPost(`${graphBase}/${userId}/media`, {
-    image_url: draft.imageUrl,
-    caption: draft.text,
-    access_token: accessToken,
-  });
+  const container = await graphPost(
+    `${graphBase}/${userId}/media`,
+    { image_url: draft.imageUrl, caption: draft.text },
+    accessToken
+  );
 
   // コンテナの処理が終わるまで待つ(最大約1分)
   for (let i = 0; i < 12; i++) {
-    const res = await fetch(
-      `${graphBase}/${container.id}?${new URLSearchParams({ fields: "status_code", access_token: accessToken })}`
-    );
+    const res = await fetch(`${graphBase}/${container.id}?${new URLSearchParams({ fields: "status_code" })}`, {
+      headers: { authorization: `Bearer ${accessToken}` },
+    });
     const { status_code } = (await res.json()) as { status_code?: string };
     if (status_code === "FINISHED") break;
     if (status_code === "ERROR") throw new Error("Instagram 側で画像の処理に失敗しました");
     await sleep(5_000);
   }
 
-  const published = await graphPost(`${graphBase}/${userId}/media_publish`, {
-    creation_id: container.id,
-    access_token: accessToken,
-  });
+  const published = await graphPost(
+    `${graphBase}/${userId}/media_publish`,
+    { creation_id: container.id },
+    accessToken
+  );
   return published.id;
 }
 
