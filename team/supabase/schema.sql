@@ -142,7 +142,15 @@ drop policy if exists announcements_read on announcements;
 create policy announcements_read on announcements for select to authenticated
   using (is_coach() or cardinality(team_ids) = 0 or my_team() = any (team_ids));
 drop policy if exists announcements_write on announcements;
-create policy announcements_write on announcements for all to authenticated using (is_coach()) with check (is_coach());
+drop policy if exists announcements_insert on announcements;
+create policy announcements_insert on announcements for insert to authenticated
+  with check (created_by = auth.uid() and (is_coach() or (cardinality(team_ids) = 0 and pinned = false))); -- 選手も書き込める。送り先の絞り込みとピン留めはコーチだけ
+drop policy if exists announcements_update on announcements;
+create policy announcements_update on announcements for update to authenticated
+  using (created_by = auth.uid() or is_coach())
+  with check (is_coach() or (created_by = auth.uid() and cardinality(team_ids) = 0 and pinned = false));
+drop policy if exists announcements_delete on announcements;
+create policy announcements_delete on announcements for delete to authenticated using (created_by = auth.uid() or is_coach());
 
 -- 既読: 画面を開くと自動で付く。本人の分だけ書ける。見られるのは本人と監督だけ
 create table if not exists announcement_reads (

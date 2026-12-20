@@ -42,10 +42,10 @@ const SECTIONS = {
     { key: 'practice', label: '練習試合(チェックなしは公式戦)', type: 'bool' },
     { key: 'memo', label: '反省・メモ', type: 'textarea' },
     { key: 'file_path', label: '画像・ファイル(スコア表の写真など)', type: 'file' }] },
-  announcements: { label: 'お知らせ', table: 'announcements', title: 'body', order: ['created_at', false], add: ['coach'], icon: '📣', hint: 'コーチからの連絡', fab: '＋ お知らせを送る', fields: [
+  announcements: { label: 'お知らせ', table: 'announcements', title: 'body', order: ['created_at', false], icon: '📣', hint: 'みんなで書き込める掲示板', fab: '＋ 書き込む', fields: [
     { key: 'body', label: '内容(URLも貼れます)', type: 'textarea', required: true },
-    { key: 'team_ids', label: '送り先(選ばないと全員)', type: 'teams' },
-    { key: 'pinned', label: 'ホームの一番上に固定する', type: 'bool' }] },
+    { key: 'team_ids', label: '送り先(選ばないと全員)', type: 'teams', coachOnly: true },
+    { key: 'pinned', label: 'ホームの一番上に固定する', type: 'bool', coachOnly: true }] },
   events: { label: '予定', table: 'events', title: 'title', order: ['starts_on', true], add: ['coach'], icon: '📅', hint: '練習と大会・出欠', fab: '＋ 予定を追加', fields: [
     { key: 'title', label: '予定の名前', type: 'text', required: true },
     { key: 'kind', label: '種類', type: 'select', options: ['練習', '大会'] },
@@ -763,10 +763,11 @@ function noticeCard(a, reads, unread, sec) {
 }
 function noticeCardBase(a, reads, unread, sec) {
   const to = a.team_ids?.length ? a.team_ids.map(teamName).join('・') : '全員';
+  const author = playerOf(a.created_by);
   const c = el('div', { class: 'card notice' + (a.pinned ? ' pin' : '') }, editBtn(sec, a),
     el('div', { class: 'cards-pad' }, a.pinned ? chip('📌 固定', 'ball') : null, unread ? chip('NEW', 'new') : null, chip('宛先: ' + to),
       el('p', { class: 'pre', style: 'margin:6px 0 0' }, linkText(a.body)),
-      el('div', { class: 'muted', style: 'margin-top:6px', textContent: fmtDate(a.created_at) })));
+      el('div', { class: 'muted', style: 'margin-top:6px', textContent: `${author ? author.name + ' ・ ' : ''}${fmtDate(a.created_at)}` })));
   if (isCoach()) {
     const rcp = recipientsOf(a), done = new Set(reads.filter((r) => r.announcement_id === a.id).map((r) => r.player_id));
     const un = rcp.filter((p) => !done.has(p.id));
