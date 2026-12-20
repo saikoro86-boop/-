@@ -521,6 +521,15 @@ function matchCard(m, sec, inTournament) {
   const when = window.TeamLogic.isTentativeDate(m) ? null : fmtDate(m.played_on); // 仮の日付は出さない
   const where = [when, inTournament ? null : m.tournament].filter(Boolean).join(' ・ '); // 大会ごとの見出しの下では、大会名を繰り返さない
   const tags = [m.practice ? '練習試合' : null, m.match_type === 'ダブルス' ? 'ダブルス' : null, m.format, m.slot].filter(Boolean);
+  // 協会サイトからの自動取り込みで、まだコーチが確認していない分。コーチにだけ見え、承認すると全員に見える
+  const pendingBox = m.pending ? el('div', { class: 'pending-box' }, chip('確認待ち(自動取り込み)', 'new'),
+    m.source_url ? el('a', { href: safeUrl(m.source_url) || '#', target: '_blank', rel: 'noopener', textContent: '元のPDFを見る' }) : null,
+    el('div', { class: 'actions' },
+      el('button', { class: 'btn ball', type: 'button', textContent: '✓ 承認(全員に表示)', onclick: async () => { await sb.from('matches').update({ pending: false }).eq('id', m.id); render(); } }),
+      el('button', { class: 'btn danger', type: 'button', textContent: '違う(削除)', onclick: async () => {
+        if (!confirm('削除しますか?')) return;
+        await sb.from('matches').delete().eq('id', m.id); render();
+      } }))) : null;
   return el('div', { class: 'card match ' + cls }, el('span', { class: 'stripe' }),
     el('span', { class: 'badge', textContent: m.result === '引分' ? '△' : m.result || '–' }),
     el('div', { class: 'match-body' },
@@ -529,7 +538,8 @@ function matchCard(m, sec, inTournament) {
       m.score ? el('div', { class: 'score', textContent: m.score }) : null,
       tags.length ? el('div', {}, tags.map((t) => chip(t))) : null,
       m.memo ? el('p', { class: 'pre muted', textContent: m.memo }) : null,
-      m.file_path ? fileBox(m.file_path) : null),
+      m.file_path ? fileBox(m.file_path) : null,
+      pendingBox),
     editBtn(sec, m));
 }
 function playerCard(p, ms, sec, fit) {

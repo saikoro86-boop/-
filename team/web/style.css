@@ -95,6 +95,8 @@ h2.sec a { font: 700 13px var(--font-b); text-decoration: none; letter-spacing: 
 .match-body { min-width: 0; flex: 1; padding-right: 52px; }
 .score { font: 800 22px/1.2 var(--font-d); letter-spacing: .04em; margin-top: 2px; }
 .pl { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 13px; color: var(--sub); }
+.pending-box { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.pending-box .actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
 /* アバター */
 .avatar { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font: 800 16px var(--font-b); color: #fff; }

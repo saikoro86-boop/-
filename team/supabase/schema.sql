@@ -122,11 +122,22 @@ alter table matches drop constraint if exists matches_partner_check;
 alter table matches add constraint matches_partner_check check (partner_id is null or (match_type = 'ダブルス' and partner_id is distinct from player_id));
 -- 公式戦か練習試合か(既定は公式戦)。一覧では両方合わせて出すが、選手ごとの戦績は分けて見せる
 alter table matches add column if not exists practice boolean not null default false;
+-- 協会サイトからの自動取り込み(下書き)。コーチが確認して承認するまで、選手には見せない
+alter table matches add column if not exists pending boolean not null default false;
+alter table matches add column if not exists source text; -- 'assoc' なら自動取り込み。手入力は null
+alter table matches add column if not exists source_url text; -- 取り込み元の結果PDFへのリンク(コーチの確認用)
 alter table matches enable row level security;
 drop policy if exists matches_read on matches;
-create policy matches_read on matches for select to authenticated using (true);
+create policy matches_read on matches for select to authenticated using (not pending or is_coach());
 drop policy if exists matches_write on matches;
 create policy matches_write on matches for all to authenticated using (is_coach()) with check (is_coach());
+
+-- 協会サイトの結果PDFのうち、すでに確認した分の記録(同じPDFを毎日読み直さないため)。アプリ画面からは使わない
+create table if not exists assoc_sources_seen (
+  url text primary key,
+  checked_at timestamptz not null default now()
+);
+alter table assoc_sources_seen enable row level security;
 
 -- ===== お知らせ(監督 → チーム)。宛先のチームの選手にだけ見える。team_ids が空なら全員 =====
 create table if not exists announcements (
