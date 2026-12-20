@@ -922,8 +922,9 @@ async function viewMatches(main, sec) {
   main.append(el('div', { class: 'chips' }, pick,
     canAdd(sec) ? el('button', { class: 'pill', type: 'button', style: 'margin-left:auto', textContent: '📋 まとめて記録', onclick: () => openBatchMatches() }) : null,
     canAdd(sec) ? el('button', { class: 'pill', type: 'button', textContent: '📥 シートから取り込み', onclick: openImportMatches }) : null));
-  main.append(el('div', { class: 'card', style: 'display:flex;align-items:center;gap:14px' }, ring(s.rate, 72),
-    el('div', {}, who && who !== state.me.id ? el('b', { textContent: playerOf(who)?.name || '' }) : null, el('div', { class: 'rec', textContent: `${s.w}勝 ${s.l}敗` }), s.form.length ? dots(s.form) : el('div', { class: 'muted', textContent: '記録なし' }))));
+  // 「全員」を見ているときは、チーム全体の勝敗を合計した数字に意味がないので出さない(1人を選んだときだけ出す)
+  if (who) main.append(el('div', { class: 'card', style: 'display:flex;align-items:center;gap:14px' }, ring(s.rate, 72),
+    el('div', {}, who !== state.me.id ? el('b', { textContent: playerOf(who)?.name || '' }) : null, el('div', { class: 'rec', textContent: `${s.w}勝 ${s.l}敗` }), s.form.length ? dots(s.form) : el('div', { class: 'muted', textContent: '記録なし' }))));
   if (!rows.length) { main.append(empty('🎾', 'まだ記録がありません。')); return; }
   // 大会ごとにまとめる。新しい大会から2つだけ開いておき、残りは見出しの勝敗だけ見えるようにする
   const { data: srcs } = await sb.from('result_sources').select('tournament, title, url, file_path').order('id');
