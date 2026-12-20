@@ -543,15 +543,13 @@ function matchCard(m, sec, inTournament) {
     editBtn(sec, m));
 }
 function playerCard(p, ms, sec, fit) {
-  // 公式戦と練習試合は別物なので、一覧の見出しには公式戦だけの勝敗を出す(両方の内訳は「くわしく」で見える)
-  const mine = ms.filter((m) => involves(m, p.id)), official = mine.filter((m) => !m.practice), s = stats(official);
+  const mine = ms.filter((m) => involves(m, p.id));
   const myFit = (fit || []).filter((f) => f.player_id === p.id);
   return el('div', { class: 'card' }, editBtn(sec, p), avatar(p, 'lg'), el('h3', { textContent: p.name }),
     RANK_ENABLED && p.rank_label && p.role !== 'coach' ? el('span', { class: 'rank', textContent: p.rank_label }) : null,
     p.role === 'recorder' ? chip('記録係', 'ball') : null,
     p.team_id ? el('div', { class: 'muted', textContent: teamName(p.team_id) }) : null,
-    mine.length ? el('button', { class: 'rec rec-link', type: 'button', onclick: () => showPlayerStats(p, mine) },
-      s.n ? txt(`${s.w}勝${s.l}敗(公式戦) `) : txt('練習試合のみ '), el('i', { textContent: 'くわしく ›' })) : el('div', { class: 'muted', textContent: '試合の記録なし' }),
+    mine.length ? el('button', { class: 'rec-link', type: 'button', onclick: () => showPlayerStats(p, mine), textContent: '戦績を見る ›' }) : el('div', { class: 'muted', textContent: '試合の記録なし' }),
     p.role !== 'coach' ? el('button', { class: 'rec-link small', type: 'button', onclick: () => showPlayerFitness(p, myFit) },
       txt('体力テスト' + (myFit.length ? ` ${myFit.length}件` : '') + ' ›')) : null,
     p.bio ? el('div', { class: 'clamp', textContent: p.bio }) : null);
