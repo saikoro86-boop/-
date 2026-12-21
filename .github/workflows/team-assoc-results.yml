@@ -1,15 +1,14 @@
 name: "チーム管理: 協会の試合結果を確認"
 
-# nara-tennis.com(奈良県テニス協会)のジュニア大会結果PDFを1日1回だけ見に行き、
+# nara-tennis.com(奈良県テニス協会)のジュニア大会結果PDFを見に行き、
 # このチームの選手の名前が出ていたら、試合記録の下書き(確認待ち)としてSupabaseに保存する。
 # コーチが「試合」ページで確認・承認するまで、選手には見えない。
+# 大会はそう頻繁にないため、毎日の自動実行はせず、手動実行(workflow_dispatch)のみ。
 #
 # 事前設定(Settings → Secrets and variables → Actions):
 #   Secrets: TEAM_SUPABASE_SERVICE_ROLE_KEY  SupabaseプロジェクトのService role key(絶対に公開しない)
 
 on:
-  schedule:
-    - cron: "30 22 * * *"   # 日本時間 朝7時30分ごろ
   workflow_dispatch:
 
 permissions:
