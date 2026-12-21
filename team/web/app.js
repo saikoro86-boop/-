@@ -957,9 +957,11 @@ async function viewMatches(main, sec) {
       .some((t) => String(t || '').toLowerCase().includes(term)));
     list.replaceChildren();
     if (!rows.length) { list.append(empty('🎾', all.length ? '見つかりませんでした。' : 'まだ記録がありません。')); return; }
-    // 大会ごとにまとめる。新しい大会から2つだけ開いておき、残りは見出しの勝敗だけ見えるようにする
-    window.TeamLogic.groupByTournament(rows).forEach((g, i) => {
-      list.append(el('details', { class: 'tour', open: i < 2 },
+    // 大会ごとにまとめる。最初は大会名(と勝敗)だけ見せて、中身はたたんでおく。
+    // ただし大会を絞り込んだ・検索した直後は、すでに1件も開いていないと分かりにくいので開く
+    const openAll = !!(state.matchTournament || term);
+    window.TeamLogic.groupByTournament(rows).forEach((g) => {
+      list.append(el('details', { class: 'tour', open: openAll },
         el('summary', {}, el('span', { class: 'tn', textContent: g.name }), el('span', { class: 'tr', textContent: `${g.w}勝${g.l}敗` })),
         sourceLinks((srcs || []).filter((r) => r.tournament === g.name)),
         g.matches.map((x) => matchCard(x, sec, true))));
