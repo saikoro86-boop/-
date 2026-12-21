@@ -96,7 +96,7 @@ create policy profiles_update on profiles for update to authenticated
 -- ===== 試合記録: 監督だけが入力。全員が見られる =====
 create table if not exists matches (
   id bigint generated always as identity primary key,
-  created_by uuid not null default auth.uid() references profiles,
+  created_by uuid default auth.uid() references profiles, -- GitHub Actions(service_role)からの自動取り込みは auth.uid() が無いため、null を許す(RLSでは使っていない)
   created_at timestamptz not null default now(),
   player_id uuid references profiles on delete set null,
   played_on date not null,
@@ -138,6 +138,8 @@ create table if not exists assoc_sources_seen (
   checked_at timestamptz not null default now()
 );
 alter table assoc_sources_seen enable row level security;
+-- 画面向けの権限(anon/authenticated)は出さない。GitHub Actions 側(service_role)だけが読み書きする
+grant select, insert, update on assoc_sources_seen to service_role;
 
 -- ===== お知らせ(監督 → チーム)。宛先のチームの選手にだけ見える。team_ids が空なら全員 =====
 create table if not exists announcements (
