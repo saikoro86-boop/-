@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LTA レゼルテニスアカデミー</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=Noto+Sans+JP:wght@400;500;700;800&display=swap">
+<link rel="stylesheet" href="style.css?v=10">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#14301d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="LTA">
+</head>
+<body>
+<div class="splash" id="splash"><img src="splash-logo.jpg" alt="LTA"></div>
+<header><div class="brand"><img class="logo" src="logo.jpg" alt="LTA">LTA</div><h1 id="title"></h1><button class="ghost" id="logout" hidden>ログアウト</button></header>
+<div class="wrap"><main id="main">読み込み中…</main></div>
+<nav class="tabbar" id="nav" hidden><div class="tabbar-in" id="navin"></div></nav>
+<button class="fab" id="fab" hidden></button>
+<div class="sheet" id="sheet" hidden></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="config.js"></script>
+<script src="logic.js?v=10"></script>
+<script src="app.js?v=10"></script>
+</body>
+</html>

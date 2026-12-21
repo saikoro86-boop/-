@@ -14,7 +14,8 @@
     "fetch:local": "ts-node src/courts/local-fetch.ts",
     "bundle:local": "ts-node src/localbundle/build.ts",
     "bookmarklet": "ts-node src/bookmarklet/build.ts",
-    "worker:build": "ts-node worker/build.ts"
+    "worker:build": "ts-node worker/build.ts",
+    "team:assoc-results": "node team/scripts/fetch-assoc-results.mjs"
   },
   "license": "MIT",
   "engines": {
@@ -22,7 +23,9 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.131.0",
+    "@supabase/supabase-js": "^2.45.4",
     "dotenv": "^16.4.5",
+    "pdf-parse": "^1.1.1",
     "puppeteer": "^25.15.0",
     "puppeteer-extra": "^3.3.6",
     "puppeteer-extra-plugin-stealth": "^2.11.2",

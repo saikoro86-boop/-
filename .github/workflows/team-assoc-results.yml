@@ -1,0 +1,34 @@
+name: チーム管理: 協会の試合結果を確認
+
+# nara-tennis.com(奈良県テニス協会)のジュニア大会結果PDFを1日1回だけ見に行き、
+# このチームの選手の名前が出ていたら、試合記録の下書き(確認待ち)としてSupabaseに保存する。
+# コーチが「試合」ページで確認・承認するまで、選手には見えない。
+#
+# 事前設定(Settings → Secrets and variables → Actions):
+#   Secrets: TEAM_SUPABASE_SERVICE_ROLE_KEY  SupabaseプロジェクトのService role key(絶対に公開しない)
+
+on:
+  schedule:
+    - cron: "30 22 * * *"   # 日本時間 朝7時30分ごろ
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: team-assoc-results
+  cancel-in-progress: true
+
+jobs:
+  check-results:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run team:assoc-results
+        env:
+          TEAM_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.TEAM_SUPABASE_SERVICE_ROLE_KEY }}
