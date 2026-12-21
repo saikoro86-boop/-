@@ -1,14 +1,15 @@
 // 奈良県テニス協会(nara-tennis.com)のジュニア大会結果ページを見に行き、
 // 新しく出た「結果」PDFの中にチームの選手の名前があれば、試合記録の下書き(pending)として保存する。
 // コーチが「試合」ページで確認・承認するまで、選手には見えない(matches_read のRLSで隠れる)。
-// GitHub Actions から1日1回だけ動かす想定。サイトへの負荷を抑えるため、PDFの取得は1秒間隔。
+// コーチがアプリから手動で実行する(GitHub Actions の workflow_dispatch)。サイトへの負荷を抑えるため、PDFの取得は1秒間隔。
 import { createClient } from '@supabase/supabase-js';
 import pdfParse from 'pdf-parse';
 
 const SUPABASE_URL = 'https://papupnebwllcneknuqdh.supabase.co'; // anon キーと同じく秘密ではない
 const SERVICE_KEY = process.env.TEAM_SUPABASE_SERVICE_ROLE_KEY;
 const LIST_URL = 'https://nara-tennis.com/tournament_category/junior/';
-const UA = 'LTA-team-bot/1.0 (+https://github.com/saikoro86-boop; チーム内の試合結果確認のための巡回)'; // 偽装しない。正直に名乗る
+// HTTPヘッダーは ASCII のみ(日本語を入れると送信時にエラーになる)。偽装はしない。正直に名乗る
+const UA = 'LTA-team-bot/1.0 (+https://github.com/saikoro86-boop; tennis club result checker)';
 
 if (!SERVICE_KEY) {
   console.error('環境変数 TEAM_SUPABASE_SERVICE_ROLE_KEY が設定されていません');
