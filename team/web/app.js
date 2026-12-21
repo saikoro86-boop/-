@@ -934,9 +934,12 @@ async function viewMatches(main, sec) {
   const search = el('input', { type: 'search', placeholder: '相手・対戦校・大会名で検索', value: state.matchSearch || '' });
   search.addEventListener('input', () => { state.matchSearch = search.value; draw(); });
   const list = el('div');
+  const assocBtn = isCoach() ? el('button', { class: 'pill', type: 'button', textContent: '🏆 大会結果を読み込む', onclick: () => runAssocResults(assocBtn, assocMsg) }) : null;
+  const assocMsg = isCoach() ? el('div', { class: 'muted', style: 'width:100%' }) : null;
   main.append(el('div', { class: 'chips' }, pick, tourPick,
     canAdd(sec) ? el('button', { class: 'pill', type: 'button', style: 'margin-left:auto', textContent: '📋 まとめて記録', onclick: () => openBatchMatches() }) : null,
-    canAdd(sec) ? el('button', { class: 'pill', type: 'button', textContent: '📥 シートから取り込み', onclick: openImportMatches }) : null),
+    canAdd(sec) ? el('button', { class: 'pill', type: 'button', textContent: '📥 シートから取り込み', onclick: openImportMatches }) : null,
+    assocBtn, assocMsg),
     el('div', { style: 'margin-top:10px' }, search), list);
 
   // 絞り込み・検索(ネットには繋がず、手元のデータの中だけで探す。検索欄の文字を打つたびに、ここだけ描き直す)
@@ -963,6 +966,16 @@ async function viewMatches(main, sec) {
     });
   }
   draw();
+}
+// 「大会結果を読み込む」ボタン。GitHub Actions のワークフローを呼び出すだけで、
+// 実際の取得・下書きの保存には数分かかる(終わったら、このページを開き直すと下書きが見える)
+async function runAssocResults(btn, msg) {
+  btn.disabled = true;
+  msg.textContent = '呼び出し中…';
+  const { data, error } = await sb.functions.invoke('assoc-results-run', { body: {} });
+  btn.disabled = false;
+  if (error || !data?.ok) { msg.textContent = '実行できませんでした。時間をおいて試すか、コーチに相談してください。'; return; }
+  msg.textContent = '読み込みを始めました。数分後にこのページを開き直すと、見つかった分が「確認待ち」で出てきます。';
 }
 // 大会の結果PDFへのリンク。コーチは、こちらで保存した写し(公式から消えても残る)を開く。選手は公式のPDFを開く
 function sourceLinks(list) {
