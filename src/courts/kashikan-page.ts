@@ -15,10 +15,18 @@ export function kashikanSiteOf(href: string): string | null {
   return null;
 }
 
-/** 画面が表示している日(検索フォームの UseDate)。"20261114" → "2026-11-14" */
+/**
+ * 画面が表示している日(検索フォームの UseDate)。"20261114" → "2026-11-14"
+ * 「目的で検索」から実際に検索した画面では UseDate が空で、代わりに UseYM("202612")・UseDay("22")
+ * に分かれて入っていることがある(2026-12-22 に実物で確認)。その場合はそちらから組み立てる。
+ */
 export function kashikanPageDate(html: string): string | null {
   const m = html.match(/name="UseDate"[^>]*value="(\d{4})(\d{2})(\d{2})"/) ?? html.match(/value="(\d{4})(\d{2})(\d{2})"[^>]*name="UseDate"/);
-  return m ? `${m[1]}-${m[2]}-${m[3]}` : null;
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  const ym = html.match(/name="UseYM"[^>]*value="(\d{4})(\d{2})"/) ?? html.match(/value="(\d{4})(\d{2})"[^>]*name="UseYM"/);
+  const day = html.match(/name="UseDay"[^>]*value="(\d{1,2})"/) ?? html.match(/value="(\d{1,2})"[^>]*name="UseDay"/);
+  if (ym && day) return `${ym[1]}-${ym[2]}-${day[1].padStart(2, "0")}`;
+  return null;
 }
 
 /** 1日表示かどうか(表示の切り替えで「1日」が選ばれている)。切り替えが見つからない画面は、1日表示として扱う */
