@@ -74,9 +74,10 @@ GitHub の定期実行は、混んでいると遅れたり飛ばされたりし�
 奈良市・生駒市は、海外・データセンターからの自動取得を 403 で断っています。自宅の家庭用回線から取得して、この中継役経由で反映するために、KV(無料の保存領域)を1つ足します。認証は、既存の `REFRESH_PASSCODE` を流用します(新しい秘密は不要)。
 1. Cloudflare の「Storage & Databases」→「KV」→「Create a namespace」。名前は `courts-ingest` など。
 2. Worker の画面 →「Settings」→「Bindings」→「Add」→「KV namespace」。Variable name を **`INGEST`**、Namespace に手順1のものを選んで保存。
-3. 中継役のコード(`worker.js`)が、`/ingest`(POST・合言葉が必要)と `/ingest-data`(GET・読み取り)を持っていることを確認(持っていなければ、新しい `worker.js` を貼り直す)。
+3. 中継役のコード(`worker.js`)が、`/ingest`(POST・合言葉が必要)・`/ingest-phone`(POST・合言葉不要)・`/ingest-data`(GET・読み取り)を持っていることを確認(持っていなければ、新しい `worker.js` を貼り直す)。
 4. 自宅PCの設定は、リポジトリの `README.md`「奈良市・生駒市: 自宅PCから取得して中継役へ送る」を参照。
 - `/ingest` は合言葉で守られ、保存できるのは奈良市・生駒市のデータだけ(`validateIngest` で検査)。24時間で自然に消えます。
+- `/ingest-phone` は、奈良市・生駒市のブックマークレット(`public/bookmarklet.html`)から、緊急用(自宅PCが止まっている間だけ)に送られるものです。ブックマークレットの中には秘密を書けないので、**合言葉は不要**です(その代わり、保存先は `/ingest` とは別の場所で、`/ingest-data` は自宅PCの分が新しければ必ずそちらを優先します)。知っていれば誰でも送れる状態になるので、URLを不用意に広めないでください。
 - `/ingest-data` は、公開される空き状況(ログイン不要の情報)と同じものなので、読み取りに合言葉は要りません。
 
 ## 使い方
