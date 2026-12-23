@@ -23,8 +23,8 @@ const transpile = (file: string) =>
     .outputText.replace(/^import [^;]*;\s*$/gm, "") // 型の import と、上でつなげるファイルからの import だけなので除去
     .replace(/\bexport\s+/g, "");
 
-/** ブックマークレットの中身(JavaScript)。appUrl は、取り込んだ結果を渡すアプリの住所 */
-export function bookmarkletCode(appUrl: string): string {
+/** ブックマークレットの中身(JavaScript)。appUrl は、取り込んだ結果を渡すアプリの住所。workerUrl は、奈良市・生駒市の分を、自宅PCが止まっている間だけ全員と共有するための中継役の住所(空なら共有しない) */
+export function bookmarkletCode(appUrl: string, workerUrl = ""): string {
   const entry = `
 var html = document.documentElement.outerHTML;
 var site = kashikanSiteOf(location.href);
@@ -35,6 +35,13 @@ if (site) {
     alert("読み取れませんでした。「目的で検索」でテニスを選び、表示を「1日」にした、○や×の表が出ている画面で押してください。(日付: " + kashikanPageDate(html) + " / 表の数: " + (html.split('class="koma-area"').length - 1) + ")");
   } else {
     payload = { source: "import", importedAt: new Date().toISOString(), slots: page.slots, covers: [{ s: page.site, d: page.date }] };
+    // 自宅PCが止まっている間だけ使われる、緊急の共有(詳しくは worker/README.md)。送れなくても取り込み自体は続ける
+    if (${JSON.stringify(workerUrl)} && navigator.sendBeacon) {
+      try {
+        var shareBody = JSON.stringify({ sites: [page.site], slots: page.slots, status: [], contacts: {}, courtCodes: {}, facilityUrls: {} });
+        navigator.sendBeacon(${JSON.stringify(workerUrl)} + "/ingest-phone", new Blob([shareBody], { type: "application/json" }));
+      } catch (e) { /* 共有できなくても、このスマホへの取り込みは続ける */ }
+    }
   }
 } else {
   var slots = parseKizugawaHtml(html);
@@ -54,7 +61,8 @@ if (payload) {
 
 function main() {
   const APP_URL = process.env.APP_URL ?? "https://saikoro86-boop.github.io/-/";
-  const oneLine = bookmarkletCode(APP_URL).replace(/\n\s*/g, " ");
+  const WORKER_URL = process.env.WORKER_URL ?? "https://sweet-bird-6d99.saikoro86.workers.dev";
+  const oneLine = bookmarkletCode(APP_URL, WORKER_URL).replace(/\n\s*/g, " ");
   const bookmarklet = "javascript:" + encodeURIComponent(oneLine);
   const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 
@@ -86,12 +94,13 @@ textarea{width:100%;height:8em;font:12px monospace}h2{font-size:18px;margin-top:
 <li>表示が<b>「1日」</b>で、○や×の表が出ている画面で、登録したブックマークを押す。</li>
 <li>このアプリが開き、その日の空きが出ます。ほかの日も見たいときは、日を変えて、もう一度押します(取り込んだ日は、たまっていきます)。</li>
 </ol>
+<p>奈良市・生駒市は、<b>自宅PCが止まっている間だけ</b>、この取り込みがほかの2人にも共有されます(自宅PCが動いていれば、そちらが優先されます)。</p>
 <p><b>木津川市:</b></p>
 <ol>
 <li>予約システムで、「施設別空き状況照会」の表(○と×の画像)が出ている画面を開く。</li>
 <li>ブックマークを押す。画面に出ている期間(7日間または31日間)が、まとめて取り込まれます。</li>
 </ol>
-<p>取り込んだ空きは、<b>このスマホにだけ</b>保存されます(ほかの人の画面には出ません)。24時間たつと「古い可能性」と表示されます。</p>
+<p>押してすぐアプリに出る分は、<b>このスマホにだけ</b>保存されます(ほかの人の画面にはすぐには出ません)。24時間たつと「古い可能性」と表示されます。奈良市・生駒市は、上の通り別経路でも送られ、自宅PCが止まっていれば、次の自動更新(最大3時間後)でほかの2人の画面にも反映されます。</p>
 <p>押しても何も起きないときは、予約サイトがこの仕組みを止めている可能性があります。そのときは教えてください。</p>
 <p><a href="./">アプリに戻る</a></p>
 </body></html>`,

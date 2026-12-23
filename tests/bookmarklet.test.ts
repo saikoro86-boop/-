@@ -79,3 +79,32 @@ test("fetchDay は、ブックマークレットの中では呼ばれない(通�
   assert.ok(!/fetchDay\(/.test(bookmarkletCode(APP).split("var html = document")[1]));
   assert.equal(typeof fetchDay, "function");
 });
+
+class FakeBlob { parts: string[]; constructor(parts: string[]) { this.parts = parts; } }
+
+test("ブックマークレット: 奈良市・生駒市は、自宅PCが止まっている間の共有用に sendBeacon で中継役へも送る", () => {
+  const WORKER = "https://worker.test";
+  const calls: { url: string; body: string }[] = [];
+  const navigator = { sendBeacon: (url: string, b: FakeBlob) => { calls.push({ url, body: b.parts[0] }); return true; } };
+  const location = { href: "https://k6.p-kashikan.jp/nara-city/index.php" };
+  const btoa = (s: string) => Buffer.from(s, "binary").toString("base64");
+  new Function("document", "location", "alert", "btoa", "navigator", "Blob", bookmarkletCode(APP, WORKER))(
+    { documentElement: { outerHTML: fx("nara-city-20261114.html") } }, location, () => { throw new Error("想定外のalert"); }, btoa, navigator, FakeBlob,
+  );
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, WORKER + "/ingest-phone");
+  const sent = JSON.parse(calls[0].body);
+  assert.deepEqual(sent.sites, ["奈良市"]);
+  assert.ok(sent.slots.length > 0);
+});
+
+test("ブックマークレット: 木津川市は共有しない(sendBeacon を呼ばない)", () => {
+  const calls: unknown[] = [];
+  const navigator = { sendBeacon: (...a: unknown[]) => { calls.push(a); return true; } };
+  const location = { href: "https://example.test/kizugawa" };
+  const btoa = (s: string) => Buffer.from(s, "binary").toString("base64");
+  new Function("document", "location", "alert", "btoa", "navigator", "Blob", bookmarkletCode(APP, "https://worker.test"))(
+    { documentElement: { outerHTML: fx("kizugawa-20261106.html") } }, location, () => { /* noop */ }, btoa, navigator, FakeBlob,
+  );
+  assert.equal(calls.length, 0);
+});

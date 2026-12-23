@@ -1,4 +1,4 @@
-import { decideRefresh, decideScheduled, ghHeaders, isAllowedOrigin, safeEqual, validateIngest, type Env, type RunInfo } from "./logic";
+import { decideRefresh, decideScheduled, ghHeaders, isAllowedOrigin, isFreshIngest, safeEqual, validateIngest, type Env, type RunInfo } from "./logic";
 
 const json = (body: unknown, status: number, origin: string) =>
   new Response(status === 204 ? null : JSON.stringify(body), { // 204 は本文を持てない
@@ -70,10 +70,26 @@ export default {
       await env.INGEST.put("kashikan", JSON.stringify(data), { expirationTtl: 86400 }); // 24時間で自然に消える
       return json({ ok: true, updatedAt: data.updatedAt, sites: data.sites, slots: data.slots.length }, 200, "*");
     }
-    // ビルドが、取り込んだデータを読む(公開データなので、合言葉は不要)
+    // スマホのブックマークレットから、奈良市・生駒市の空きを受け取る(緊急用。自宅PCが止まっている間だけ使われる)。
+    // 合言葉は不要(ブックマークレットの中に秘密を書けないため)。その代わり、自宅PCのデータが新しければ、そちらを優先する
+    if (request.method === "POST" && path0 === "/ingest-phone") {
+      let body: unknown = null;
+      try { body = await request.json(); } catch { /* 壊れた本文 */ }
+      if (!env.INGEST) return json({ error: "kv_not_configured" }, 500, "*");
+      const data = validateIngest(body, ["奈良市", "生駒市"], 500); // スマホの取り込みは、せいぜい1〜2日分なので件数は絞る
+      if (!data) return json({ error: "bad_data" }, 400, "*");
+      await env.INGEST.put("kashikan-phone", JSON.stringify(data), { expirationTtl: 86400 });
+      return json({ ok: true, updatedAt: data.updatedAt, sites: data.sites, slots: data.slots.length }, 200, "*");
+    }
+    // ビルドが、取り込んだデータを読む(公開データなので、合言葉は不要)。
+    // 自宅PCのデータが新しければそれを使う。古い・無いときだけ、スマホの取り込みに切り替える
     if (request.method === "GET" && path0 === "/ingest-data") {
-      const raw = env.INGEST ? await env.INGEST.get("kashikan") : null;
-      return json(raw ? JSON.parse(raw) : null, 200, "*");
+      const pcRaw = env.INGEST ? await env.INGEST.get("kashikan") : null;
+      const pc = pcRaw ? JSON.parse(pcRaw) : null;
+      if (pc && isFreshIngest(pc.updatedAt, Date.now())) return json(pc, 200, "*");
+      const phoneRaw = env.INGEST ? await env.INGEST.get("kashikan-phone") : null;
+      const phone = phoneRaw ? JSON.parse(phoneRaw) : null;
+      return json(phone ?? pc ?? null, 200, "*");
     }
 
     const origin = request.headers.get("origin");

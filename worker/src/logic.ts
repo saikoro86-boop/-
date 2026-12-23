@@ -120,6 +120,18 @@ export async function safeEqual(a: string, b: string): Promise<boolean> {
   return diff === 0;
 }
 
+/**
+ * 自宅PCの取り込みデータが、まだ新しいか(この時間以内か)。
+ * 新しければそちらを優先し、古ければ(PCが止まっている間だけ)スマホの取り込みに切り替える。
+ * src/courts/ingest.ts の mergeIngest の maxAgeH(既定6時間)と合わせてある
+ */
+export function isFreshIngest(updatedAt: string, nowMs: number, maxAgeH = 6): boolean {
+  const t = Date.parse(updatedAt);
+  if (isNaN(t)) return false;
+  const ageH = (nowMs - t) / 3600e3;
+  return ageH >= 0 && ageH <= maxAgeH;
+}
+
 export const ghHeaders = (token: string) => ({
   authorization: `Bearer ${token}`,
   accept: "application/vnd.github+json",

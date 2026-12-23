@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { decideRefresh, isAllowedOrigin, safeEqual, type Env } from "../worker/src/logic";
+import { decideRefresh, isAllowedOrigin, isFreshIngest, safeEqual, type Env } from "../worker/src/logic";
 import worker from "../worker/src/index";
 
 const NOW = Date.parse("2026-11-06T12:00:00Z");
@@ -229,4 +229,39 @@ test("/ingest-data: まだ何も無ければ null。ブラウザ用の Origin �
   const g = await worker.fetch(new Request("https://w.example/ingest-data", { headers: { origin: "https://evil.example" } }), { ...env, INGEST: kv } as typeof env);
   assert.equal(g.status, 200);
   assert.equal(await g.json(), null);
+});
+
+test("isFreshIngest: 6時間以内は新しい、それより前・時刻が壊れていれば古い扱い", () => {
+  assert.ok(isFreshIngest("2026-11-06T06:00:01Z", NOW));
+  assert.ok(!isFreshIngest("2026-11-06T05:59:59Z", NOW));
+  assert.ok(!isFreshIngest("not-a-date", NOW));
+  assert.ok(!isFreshIngest("2026-11-07T00:00:00Z", NOW)); // 未来はおかしいので古い扱い
+});
+
+const phoneReq = (body: unknown) => new Request("https://w.example/ingest-phone", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+test("/ingest-phone: 合言葉なしで受け付け、KVの別の場所(kashikan-phone)に保存する", async () => {
+  const kv = fakeKV();
+  const r = await worker.fetch(phoneReq({ sites: ["奈良市"], slots: [{ date: "2026-11-20", site: "奈良市", facility: "F", court: "A", start: 9, end: 12 }], status: [], contacts: {}, courtCodes: {}, facilityUrls: {} }), { ...env, INGEST: kv } as typeof env);
+  assert.equal(r.status, 200);
+  assert.ok(kv._m.has("kashikan-phone"));
+  assert.ok(!kv._m.has("kashikan")); // 自宅PCの分とは混ざらない
+});
+
+test("/ingest-data: 自宅PCの分が新しければ優先し、古ければスマホの分に切り替える", async () => {
+  const kv = fakeKV();
+  // 自宅PC分(新しい)を保存
+  await worker.fetch(ingestReq(ingestBody({})), { ...env, INGEST: kv } as typeof env);
+  // スマホ分も保存
+  await worker.fetch(phoneReq({ sites: ["奈良市"], slots: [{ date: "2026-12-01", site: "奈良市", facility: "G", court: "B", start: 10, end: 11 }], status: [], contacts: {}, courtCodes: {}, facilityUrls: {} }), { ...env, INGEST: kv } as typeof env);
+  // 自宅PC分が新しいので、そちらが返る
+  const g1 = await worker.fetch(new Request("https://w.example/ingest-data"), { ...env, INGEST: kv } as typeof env);
+  const d1 = (await g1.json()) as { slots: { facility: string }[] };
+  assert.equal(d1.slots[0].facility, "F");
+  // 自宅PC分を古いものに差し替える(7時間前)
+  const old = { ...JSON.parse(kv._m.get("kashikan")!), updatedAt: new Date(Date.now() - 7 * 3600e3).toISOString() };
+  kv._m.set("kashikan", JSON.stringify(old));
+  const g2 = await worker.fetch(new Request("https://w.example/ingest-data"), { ...env, INGEST: kv } as typeof env);
+  const d2 = (await g2.json()) as { slots: { facility: string }[] };
+  assert.equal(d2.slots[0].facility, "G"); // スマホ分に切り替わっている
 });
