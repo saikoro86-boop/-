@@ -3,7 +3,7 @@
 // コーチが「試合」ページで確認・承認するまで、選手には見えない(matches_read のRLSで隠れる)。
 // コーチがアプリから手動で実行する(GitHub Actions の workflow_dispatch)。サイトへの負荷を抑えるため、PDFの取得は1秒間隔。
 import { createClient } from '@supabase/supabase-js';
-import pdfParse from 'pdf-parse';
+import { extractPdfItems, findPlayerMentions, findPlayerMentionsBySurname } from './assoc-pdf.mjs';
 
 const SUPABASE_URL = 'https://papupnebwllcneknuqdh.supabase.co'; // anon キーと同じく秘密ではない
 const SERVICE_KEY = process.env.TEAM_SUPABASE_SERVICE_ROLE_KEY;
@@ -50,7 +50,7 @@ async function main() {
   const fresh = links.filter((u) => !seen.has(u));
   if (!fresh.length) { console.log(`結果PDF ${links.length}件、すべて確認ずみ`); return; }
 
-  const { data: players, error: perr } = await sb.from('profiles').select('id, name').eq('role', 'player').eq('active', true);
+  const { data: players, error: perr } = await sb.from('profiles').select('id, name, full_name').eq('role', 'player').eq('active', true);
   if (perr) throw perr;
   const roster = (players || []).filter((p) => (p.name || '').trim());
 
@@ -58,21 +58,27 @@ async function main() {
   for (const url of fresh) {
     try {
       const buf = Buffer.from(await (await fetchOk(url)).arrayBuffer());
-      const { text } = await pdfParse(buf);
-      const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+      const items = await extractPdfItems(buf);
       for (const p of roster) {
-        const full = p.name.trim();
-        const surname = full.split(/[\s　]+/)[0];
-        const idx = lines.findIndex((l) => l.includes(full) || (surname.length >= 2 && l.includes(surname)));
-        if (idx === -1) continue;
-        const snippet = lines.slice(Math.max(0, idx - 1), idx + 2).join(' / ').slice(0, 400);
+        const full = (p.full_name || '').trim();
+        // フルネーム(profiles.full_name)が登録されていれば、それで正確に照合する。
+        // 未登録なら名字だけの緩い照合になり、同姓の別人を拾うおそれがあるため、下書きに「候補」と目立つ印を付ける。
+        // 対戦相手・スコアは、表の形が大会ごとに違い確実な読み取りができないため、まだ自動では埋めない。
+        // どの大会・どのリーグに出ていたかまでは特定できるので、コーチが見に行く場所を絞れるようにする
+        const mentions = full ? findPlayerMentions(items, full) : findPlayerMentionsBySurname(items, p.name.trim());
+        if (!mentions.length) continue;
+        const { title, league } = mentions[0];
+        const where = [title, league].filter(Boolean).join(' ') || '元のPDF';
+        const confirm = full
+          ? `自動取り込み(日付・対戦相手・結果を確認してください): ${where} に名前が出ています`
+          : `⚠候補(名字のみでの一致、本人か要確認。profilesにフルネームを登録すると正確になります): ${where} に「${p.name.trim()}」と読める名前が出ています`;
         const { error } = await sb.from('matches').insert({
           player_id: p.id,
           played_on: new Date().toISOString().slice(0, 10), // 大会の正確な日付はPDFから取れていないため、仮の日付。コーチが確認・修正する
-          opponent: '(対戦相手を確認してください)',
-          tournament: '奈良県テニス協会の結果より',
+          opponent: full ? '(対戦相手を確認してください)' : '(候補: 本人か・対戦相手を確認してください)',
+          tournament: title ?? '奈良県テニス協会の結果より',
           format: '個人戦',
-          memo: `自動取り込み(日付・対戦相手・結果を確認してください): ${snippet}`,
+          memo: confirm,
           pending: true,
           source: 'assoc',
           source_url: url,
