@@ -20,6 +20,7 @@ const RANK_ENABLED = false; // 「ランク」の仕組みを使うかどうか�
 const SECTIONS = {
   players: { label: '選手', table: 'profiles', title: 'name', order: ['rank_order', true], noAdd: true, noDelete: true, fields: [
     { key: 'name', label: '名前', type: 'text', required: true },
+    { key: 'full_name', label: 'フルネーム(大会結果の自動取り込みで、PDFの名前と正確に照合するために使う。未入力でもよい)', type: 'text', coachOnly: true },
     { key: 'bio', label: '自己紹介・プレースタイル', type: 'textarea' },
     { key: 'avatar_path', label: 'アイコン写真(好きな写真でOK)', type: 'file', accept: 'image/*' },
     ...(RANK_ENABLED ? [
