@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fetchChecked, withRetry } from "../src/courts/http";
+import { fetchChecked, fetchTimed, withRetry } from "../src/courts/http";
 
 const realFetch = global.fetch;
 const restore = () => { global.fetch = realFetch; };
@@ -15,6 +15,21 @@ test("fetchChecked: 応答がないときは、時間制限で止まる", async 
     new Promise((_res, rej) => init?.signal?.addEventListener("abort", () => rej(new Error("timeout"))))) as typeof fetch;
   const keepAlive = setTimeout(() => {}, 1000); // AbortSignal.timeout のタイマーだけでは、テストが先に終わってしまう
   try { await assert.rejects(fetchChecked("https://example.test/slow", {}, 20), /timeout/); } finally { clearTimeout(keepAlive); restore(); }
+});
+
+test("fetchTimed: 200 台以外でも例外にしない(応答コードは見ない用途のため)", async () => {
+  global.fetch = (async () => new Response("x", { status: 403 })) as typeof fetch;
+  try {
+    const res = await fetchTimed("https://example.test/a");
+    assert.equal(res.status, 403);
+  } finally { restore(); }
+});
+
+test("fetchTimed: 応答がないときは、時間制限で止まる", async () => {
+  global.fetch = ((_u: unknown, init?: RequestInit) =>
+    new Promise((_res, rej) => init?.signal?.addEventListener("abort", () => rej(new Error("timeout"))))) as typeof fetch;
+  const keepAlive = setTimeout(() => {}, 1000); // AbortSignal.timeout のタイマーだけでは、テストが先に終わってしまう
+  try { await assert.rejects(fetchTimed("https://example.test/slow", {}, 20), /timeout/); } finally { clearTimeout(keepAlive); restore(); }
 });
 
 test("withRetry: 2回失敗して3回目に成功すれば、結果を返す", async () => {
