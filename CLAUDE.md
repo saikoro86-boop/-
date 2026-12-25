@@ -9,6 +9,7 @@
 - 各予約サイトの空き状況を GitHub Actions が3時間ごとに取得し、**画面とデータだけ**を公開用の別リポジトリ(GitHub Pages)に書き出します。このリポジトリは非公開です。
 - 画面は `public/index.html` 1枚(ビルドなし・ライブラリなしの HTML/CSS/JS)。PWA(`manifest.webmanifest`、`sw.js`)。
 - 同じリポジトリに、元のひな形(フォーム自動化 `src/index.ts`、SNS 下書き管理 `src/sns/`)も残っています。頼まれない限り触りません。
+- さらに `team/` に、独立したチーム管理アプリ(奈良県のテニスチームの選手管理・出欠・大会結果。Supabase を使う)があります。コート検索とは別物で、別リポジトリへ移せる設計です(詳しくは `team/README.md`)。
 
 ### 技術スタック
 
@@ -60,6 +61,7 @@ node --require ts-node/register --test tests/fees.test.ts
 | `public/` | 公開される画面。`index.html`(画面の組み立て)、`app-logic.js`(画面に触らない処理: 日付・時間・距離・枠のまとめ・カレンダーの文。`tests/app-logic.test.ts` でテスト)、`sw.js`、`manifest.webmanifest`、`icons/` |
 | `tests/` | `*.test.ts` と `fixtures/`(実サイトの画面・応答を保存したもの) |
 | `worker/` | 中継役(Cloudflare Worker): 手動更新ボタンと、3時間おきの「時計」(GitHub の定期実行が飛ばされたときだけ補う)、自宅PCからの取り込みの受け口(`/ingest`・`/ingest-data`。KV に保存)。`src/` が元、`worker.js` は生成物。`worker/src` を変えたら `npm run worker:build` で作り直し、Cloudflare に貼り直す(`tests/refresh.test.ts` が、生成物を実際に動かして確かめる) |
+| `team/` | コート検索とは独立したチーム管理アプリ(Supabase)。`web/`(ビルドなしの画面)、`supabase/`(DB・ログイン・Edge Functions、`schema.sql`)、`scripts/`(協会結果 PDF の取り込み。`assoc-pdf.mjs` が通信しない解析、`fetch-assoc-results.mjs` が取得・保存)。`npm test`/`npm run typecheck` の対象外で、`team/tests/`・`team/supabase/tests/` を個別に `node --test` で動かす(詳しくは `team/README.md`) |
 | `.github/workflows/courts.yml` | 3時間ごとの取得と公開 |
 
 生成物は手で編集せず、`public/data2.json` と `dist/` はコミットもしません: `worker/worker.js`、`public/bookmarklet.html`、`public/data2.json`、`dist/`。画面を確かめるときのデータは、`npm run courts:build` で作るか、公開サイトの `data2.json` を `public/` に置きます。
