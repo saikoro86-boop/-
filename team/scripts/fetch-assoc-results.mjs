@@ -4,6 +4,7 @@
 // コーチがアプリから手動で実行する(GitHub Actions の workflow_dispatch)。サイトへの負荷を抑えるため、PDFの取得は1秒間隔。
 import { createClient } from '@supabase/supabase-js';
 import { extractPdfItems, findPlayerMentions, findPlayerMentionsBySurname } from './assoc-pdf.mjs';
+import { extractResultPdfLinks } from './assoc-list.mjs';
 
 const SUPABASE_URL = 'https://papupnebwllcneknuqdh.supabase.co'; // anon キーと同じく秘密ではない
 const SERVICE_KEY = process.env.TEAM_SUPABASE_SERVICE_ROLE_KEY;
@@ -23,18 +24,6 @@ async function fetchOk(url) {
   return res;
 }
 
-// 大会一覧ページから「結果」と書かれたPDFへのリンクだけを拾う
-function extractResultPdfLinks(html) {
-  const out = new Set();
-  const re = /<a[^>]+href="([^"]+?\.pdf)"[^>]*>([^<]*)<\/a>/gi;
-  let m;
-  while ((m = re.exec(html))) {
-    const [, href, label] = m;
-    if (/結果/.test(label) || /結果/.test(href)) out.add(new URL(href, LIST_URL).toString());
-  }
-  return [...out];
-}
-
 async function alreadySeen(urls) {
   const { data, error } = await sb.from('assoc_sources_seen').select('url').in('url', urls);
   if (error) throw error;
@@ -43,7 +32,7 @@ async function alreadySeen(urls) {
 
 async function main() {
   const html = await (await fetchOk(LIST_URL)).text();
-  const links = extractResultPdfLinks(html);
+  const links = extractResultPdfLinks(html, LIST_URL);
   if (!links.length) { console.log('結果PDFのリンクが見つかりませんでした'); return; }
 
   const seen = await alreadySeen(links);
