@@ -96,7 +96,10 @@ const seen = async (k) => (await as(k, `select body from announcements order by 
 t('Aチームの選手はA向けと全員を見る', (await seen('a1')) === 'A向け,全員', await seen('a1'));
 t('Bチームの選手はB向けと全員を見る', (await seen('b1')) === '全員,B向け', await seen('b1'));
 t('監督は全部見る', (await seen('coach')) === 'A向け,全員,B向け');
-t('選手はお知らせを送れない', !(await as('a1', `insert into announcements (body) values ('x')`)).ok);
+// 選手も「宛先なし・ピン留めなし」のお知らせは送れる(schema.sql の announcements_insert のコメント参照)。絞り込み・ピン留めはコーチだけ
+t('選手は宛先なし・ピン留めなしのお知らせを送れる', (await as('a1', `insert into announcements (body) values ('x')`)).ok);
+t('選手は宛先を指定したお知らせを送れない', !(await as('a1', `insert into announcements (body, team_ids) values ('x', '{1}')`)).ok);
+t('選手はお知らせをピン留めできない', !(await as('a1', `insert into announcements (body, pinned) values ('x', true)`)).ok);
 
 // --- 既読 ---
 t('選手は自分の既読を付けられる', (await as('a1', `insert into announcement_reads (announcement_id) values (1)`)).ok);
@@ -132,8 +135,11 @@ await as('a1', `insert into notes (title) values ('A1のノート')`);
 t('ノートは他の選手に見えない', (await as('a2', `select * from notes`)).rows.length === 0);
 t('ノートは記録係にも見えない', (await as('rec', `select * from notes`)).rows.length === 0);
 t('ノートは本人に見える', (await as('a1', `select * from notes`)).rows.length === 1);
-t('ノートは監督に見える', (await as('coach', `select * from notes`)).rows.length === 1);
+// 「提出」(shared=true)するまでは監督にも見えない(notes.shared のコメント参照)
+t('提出前のノートは監督に見えない', (await as('coach', `select * from notes`)).rows.length === 0);
 t('他人のノートは書き換えられない', (await as('a2', `update notes set title='x'`)).n === 0);
+await as('a1', `update notes set shared=true`);
+t('提出すると監督に見える', (await as('coach', `select * from notes`)).rows.length === 1);
 
 // --- 目標 ---
 t('選手は自分の目標を書ける', (await as('a1', `insert into goals (player_id, month, goal) values ('${ids.a1}', '2026-11', '目標')`)).ok);
