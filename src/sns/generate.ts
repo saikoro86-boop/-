@@ -25,9 +25,25 @@ const SYSTEM_PROMPT = `あなたは企業アカウントのSNS運用担当です
 
 投稿は人が確認してから公開されます。事実が不確かな点(数字・日付・固有名詞)はテーマに書かれた内容だけを使い、推測で補わないでください。`;
 
-function loadBrandGuide(): string {
-  if (!fs.existsSync(BRAND_PATH)) return "";
-  return fs.readFileSync(BRAND_PATH, "utf-8");
+/** ブランドガイドを読む(なければ空文字)。パスを渡せるのはテスト用で、既定は環境変数 SNS_BRAND_PATH */
+export function loadBrandGuide(path: string = BRAND_PATH): string {
+  if (!fs.existsSync(path)) return "";
+  return fs.readFileSync(path, "utf-8");
+}
+
+/** API の応答から投稿文を取り出す純粋関数(断られた・読み取れなかった場合はエラー) */
+export function parseGeneratedPosts(response: {
+  stop_reason: string | null;
+  stop_details?: { explanation?: string | null } | null;
+  parsed_output?: GeneratedPosts | null;
+}): GeneratedPosts {
+  if (response.stop_reason === "refusal") {
+    throw new Error(`投稿文の生成が断られました: ${response.stop_details?.explanation ?? "理由不明"}`);
+  }
+  if (!response.parsed_output) {
+    throw new Error(`投稿文を読み取れませんでした (stop_reason: ${response.stop_reason})`);
+  }
+  return response.parsed_output;
 }
 
 export async function generatePosts(theme: string, platforms: Platform[]): Promise<GeneratedPosts> {
@@ -53,11 +69,5 @@ export async function generatePosts(theme: string, platforms: Platform[]): Promi
     ],
   });
 
-  if (response.stop_reason === "refusal") {
-    throw new Error(`投稿文の生成が断られました: ${response.stop_details?.explanation ?? "理由不明"}`);
-  }
-  if (!response.parsed_output) {
-    throw new Error(`投稿文を読み取れませんでした (stop_reason: ${response.stop_reason})`);
-  }
-  return response.parsed_output;
+  return parseGeneratedPosts(response);
 }
