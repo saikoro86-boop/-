@@ -1,9 +1,8 @@
 /**
- * 「いつでも貸館」(PASTORALE 社 / k6.p-kashikan.jp) 系の公共施設予約サイトから
- * テニスコートの空き状況を取得する。ログイン不要の「目的で検索」画面を使う。
+ * 「いつでも貸館」(PASTORALE 社 / k6.p-kashikan.jp) 系の公共施設予約サイトの、
+ * 「目的で検索」画面(HTML)を読む純粋関数。取得(通信)の部分は ./kashikan-fetch に分けてある
+ * (ここは通信をしないので、ブックマークレットにもそのまま含められる)。
  */
-
-import { fetchChecked, TIMEOUT_MS, USER_AGENT } from "./http";
 
 export interface Slot {
   /** 開始時刻(時) */
@@ -30,8 +29,6 @@ export interface KashikanSite {
 }
 
 const FIRST_HOUR = 9;
-// 硬式テニス・軟式テニスの目的コード(奈良市)。サイトごとに異なるので config で上書き可能にする。
-export const DEFAULT_PURPOSE = { type: "7", codes: ["035", "036"] };
 
 const decode = (s: string) =>
   s
@@ -83,39 +80,3 @@ export const isTennisCourt = (c: CourtAvailability) => isPlayingSpace(c);
 
 // 〇(U+3007) / ○(U+25CB) / ◯(U+25EF) の表記ゆれを吸収する
 export const isOpen = (s: Slot) => /^[\u3007\u25cb\u25ef]$/.test(s.mark);
-
-const request = (url: string, body: URLSearchParams, cookie: string) =>
-  fetchChecked(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "user-agent": USER_AGENT, cookie }, body });
-
-/** 指定日(YYYY-MM-DD)・目的コードの空きを取得する */
-export async function fetchDay(
-  site: KashikanSite,
-  date: string,
-  purpose = DEFAULT_PURPOSE,
-): Promise<CourtAvailability[]> {
-  const [y, m, d] = date.split("-");
-  // 最初のアクセスは Cookie をもらうだけ。応答コードは見ない(本当に拒まれていれば、次の検索で失敗する)。待つ時間にだけ上限を付ける
-  const top = await fetch(site.url, { headers: { "user-agent": USER_AGENT }, signal: AbortSignal.timeout(TIMEOUT_MS) });
-  const cookie = (top.headers.getSetCookie?.() ?? []).map((c) => c.split(";")[0]).join("; ");
-  const out: CourtAvailability[] = [];
-  for (const code of purpose.codes) {
-    const body = new URLSearchParams({
-      op: "srch_mkt",
-      UseYM: `${y}${m}`,
-      UseDay: String(Number(d)),
-      UseDate: `${y}${m}${d}`,
-      Type: purpose.type,
-      MokutekiCode: code,
-      disp_span: "0",
-      searchBtn: "",
-    });
-    const res = await request(site.url, body, cookie);
-    out.push(...parseAvailability(await res.text()).map((c) => ({ ...c, code })));
-  }
-  // 硬式・軟式で同じコートが重複するので統合
-  const seen = new Set<string>();
-  return out.filter((c) => {
-    const k = `${c.facility}/${c.court}`;
-    return seen.has(k) ? false : (seen.add(k), true);
-  });
-}

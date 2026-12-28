@@ -1,7 +1,8 @@
 /** 使い方: npm run courts -- 2026-11-14 [市名の一部] */
 import { loadConfigs } from "./config";
 import { fetchNaraSuperAppRaw, fetchNaraSuperAppTop, nsaCourtFilter, parseNaraSuperApp, pickNaraSuperAppTargets } from "./narasuperapp";
-import { fetchDay, isOpen, isTennisCourt, type CourtAvailability } from "./kashikan";
+import { isOpen, isTennisCourt, type CourtAvailability } from "./kashikan";
+import { fetchDay } from "./kashikan-fetch";
 
 async function main() {
   const [date, filter] = process.argv.slice(2);

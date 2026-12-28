@@ -1,5 +1,6 @@
 /** 「いつでも貸館」方式(奈良市・生駒市)の取得。1日ずつ、目的コードで検索する */
-import { fetchDay, isOpen, isTennisCourt } from "../kashikan";
+import { isOpen, isTennisCourt } from "../kashikan";
+import { fetchDay } from "../kashikan-fetch";
 import { findContact } from "../phone";
 import { kashikanFacilityState } from "../status";
 import { courtKey, facilityKey } from "../keys";
