@@ -32,3 +32,11 @@ test("1週間・1か月表示は読まない(null)", () => {
   const week = html.replace('id="span_day" checked=""', 'id="span_day"').replace('id="span_week"', 'id="span_week" checked=""');
   assert.equal(parseKashikanPage(week, "奈良市"), null);
 });
+
+test("全日休館(1マスにまとまった表示)は、空きなしとして扱う(読み取り不能にはしない)", () => {
+  const kyukan = readFileSync(__dirname + "/fixtures/nara-city-20261228-kyukan.html", "utf-8");
+  const r = parseKashikanPage(kyukan, "奈良市");
+  assert.ok(r, "休館の日も null にはならない(施設の数は読み取れているため)");
+  assert.equal(r!.courts, 2);
+  assert.deepEqual(r!.slots, []);
+});
