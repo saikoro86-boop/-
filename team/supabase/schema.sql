@@ -456,3 +456,31 @@ drop policy if exists training_logs_read on training_logs;
 create policy training_logs_read on training_logs for select to authenticated using (true);
 drop policy if exists training_logs_write on training_logs;
 create policy training_logs_write on training_logs for all to authenticated using (player_id = auth.uid() or is_coach()) with check (player_id = auth.uid() or is_coach());
+
+-- ===== 大会会場での、その場のライブスコア =====
+-- 書けるのはコーチ・記録係だけ(会場で保護者がスコアを付けるときは、記録係のコードを使う)。見るのは全員
+-- セット・試合の終わりは自動判定しない(大会ごとにルールが違うため)。スコアラーが自分の判断で押す
+create table if not exists live_matches (
+  id bigint generated always as identity primary key,
+  created_by uuid not null default auth.uid() references profiles,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  player_id uuid references profiles on delete set null,
+  partner_id uuid references profiles on delete set null, -- ダブルスのペア
+  match_type text not null default 'シングルス' check (match_type in ('シングルス', 'ダブルス')),
+  opponent text, opponent_school text,
+  slot text check (slot is null or slot in ('S1', 'S2', 'S3', 'D1', 'D2')),
+  tournament text,
+  no_ad boolean not null default false, -- ノーアド方式(デュースから次の1本で決着)かどうか。大会ごとに違うので、試合ごとに選ぶ
+  sets jsonb not null default '[]',      -- 終わったセットのゲーム数。例: [{"us":6,"them":4}]
+  cur_us smallint not null default 0, cur_them smallint not null default 0, -- 今のセットのゲーム数
+  pts_us smallint not null default 0, pts_them smallint not null default 0, -- 今のゲームの得点(内部カウント。画面には0/15/30/40で出す)
+  tiebreak boolean not null default false, -- 今のゲームがタイブレークかどうか(スコアラーが切り替える)
+  status text not null default 'in_progress' check (status in ('in_progress', 'finished')),
+  winner text check (winner is null or winner in ('us', 'them'))
+);
+alter table live_matches enable row level security;
+drop policy if exists live_matches_read on live_matches;
+create policy live_matches_read on live_matches for select to authenticated using (true);
+drop policy if exists live_matches_write on live_matches;
+create policy live_matches_write on live_matches for all to authenticated using (is_coach() or is_recorder()) with check (is_coach() or is_recorder());

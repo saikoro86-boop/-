@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-const { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab } = createRequire(import.meta.url)('../web/logic.js');
+const { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay } = createRequire(import.meta.url)('../web/logic.js');
 
 test('スコアの表記を半角にそろえる', () => {
   assert.equal(normalizeScore('６－４、３ー６  7-5'), '6-4, 3-6 7-5');
@@ -264,4 +264,46 @@ test('データが古いか: 12時間以上で true', () => {
   assert.equal(isStaleData('2026-12-15T09:00:00Z', now), false);
   assert.equal(isStaleData('2026-12-14T23:59:00Z', now), true);
   assert.equal(isStaleData('bad', now), true);
+});
+
+test('ライブスコア: 通常のポイントの進み方(0→15→30→40→ゲーム)', () => {
+  let g = { us: 0, them: 0, tiebreak: false };
+  for (const label of ['15', '30', '40']) {
+    const r = addPoint(g, 'us', false);
+    assert.equal(r.gameWon, null);
+    assert.equal(pointDisplay(r.game).us, label);
+    g = r.game;
+  }
+  const win = addPoint(g, 'us', false); // 40-0 から、さらに1点で4-0 = ゲーム
+  assert.equal(win.gameWon, 'us');
+  assert.deepEqual(win.game, { us: 0, them: 0, tiebreak: false });
+});
+
+test('ライブスコア: デュース→アドバンテージ→デュースに戻る→ゲーム', () => {
+  let g = { us: 3, them: 3, tiebreak: false }; // 40-40
+  assert.deepEqual(pointDisplay(g), { us: '40', them: '40' });
+  let r = addPoint(g, 'us', false); // アドバンテージ(自分)
+  assert.equal(r.gameWon, null);
+  assert.deepEqual(pointDisplay(r.game), { us: 'AD', them: '40' });
+  r = addPoint(r.game, 'them', false); // 相手が返して、デュースに戻る
+  assert.equal(r.gameWon, null);
+  assert.deepEqual(pointDisplay(r.game), { us: '40', them: '40' });
+  r = addPoint(r.game, 'them', false); // 相手がアドバンテージ
+  assert.deepEqual(pointDisplay(r.game), { us: '40', them: 'AD' });
+  r = addPoint(r.game, 'them', false); // 相手がそのままゲームを取る
+  assert.equal(r.gameWon, 'them');
+});
+
+test('ライブスコア: ノーアド方式は、デュースから次の1本で決まる', () => {
+  const deuce = { us: 3, them: 3, tiebreak: false };
+  const r = addPoint(deuce, 'us', true);
+  assert.equal(r.gameWon, 'us'); // 通常ルールなら、まだアドバンテージのはず
+});
+
+test('ライブスコア: タイブレーク中は、点数をそのまま数字で数え、自動では終わらない', () => {
+  const tb = { us: 6, them: 6, tiebreak: true };
+  const r = addPoint(tb, 'us', false);
+  assert.equal(r.gameWon, null);
+  assert.deepEqual(r.game, { us: 7, them: 6, tiebreak: true });
+  assert.deepEqual(pointDisplay(r.game), { us: '7', them: '6' });
 });

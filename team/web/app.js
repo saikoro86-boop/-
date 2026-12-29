@@ -97,6 +97,15 @@ const SECTIONS = {
     { key: 'value', label: '記録(数値)', type: 'number', required: true },
     { key: 'unit', label: '単位(秒、回、cmなど)', type: 'text' },
     { key: 'memo', label: 'メモ', type: 'textarea' }] },
+  live: { label: 'ライブスコア', custom: true, table: 'live_matches', title: 'opponent', add: ['coach', 'recorder'], icon: '🔴', hint: '大会会場で、その場のスコア', fab: '＋ 試合を始める', fields: [
+    { key: 'match_type', label: '種別', type: 'select', options: ['シングルス', 'ダブルス'], noBlank: true },
+    { key: 'player_id', label: '選手', type: 'player', required: true },
+    { key: 'partner_id', label: 'ペア(ダブルスのとき)', type: 'player' },
+    { key: 'opponent', label: '対戦相手', type: 'text' },
+    { key: 'opponent_school', label: '対戦校', type: 'text' },
+    { key: 'slot', label: '何番手(団体戦のとき)', type: 'select', options: ['S1', 'S2', 'S3', 'D1', 'D2'] },
+    { key: 'tournament', label: '大会・試合名', type: 'text' },
+    { key: 'no_ad', label: 'ノーアド方式(デュースから次の1本で決着)', type: 'bool' }] },
   account: { label: 'アカウント', custom: true, noAdd: true, coachOnly: true, icon: '🔑', hint: 'パスワードの設定' },
   training: { label: 'トレーニング', custom: true, noAdd: true, icon: '🏋️', hint: '自主トレの記録・体力テスト' },
   training_options: { label: '自主トレのメニュー', table: 'training_options', title: 'label', order: ['id', true], noDelete: false, fields: [
@@ -109,7 +118,7 @@ const SECTIONS = {
     { key: 'diagram', label: 'イラスト(ライン判定の問題のとき)', type: 'select', noBlank: true, options: ['', 'in_line', 'in_edge', 'out_edge', 'out_gap'], names: ['なし', 'ライン上(真ん中)', 'ラインぎわ(かかっている)', 'ラインの少し外', 'ラインから離れている'] },
     { key: 'explanation', label: '解説', type: 'textarea' }] },
 };
-const MENU = ['training', 'announcements', 'events', 'news', 'videos', 'notes', 'goals', 'meetings', 'tests', 'account'];
+const MENU = ['live', 'training', 'announcements', 'events', 'news', 'videos', 'notes', 'goals', 'meetings', 'tests', 'account'];
 const TABS = [
   ['home', 'ホーム', 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10'],
   ['matches', '試合', 'M12 3a9 9 0 100 18 9 9 0 000-18zM4 8c4 1 6 4 6 8M20 16c-4-1-6-4-6-8'],
@@ -118,7 +127,7 @@ const TABS = [
   ['menu', 'メニュー', 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z'],
 ];
 
-const state = { me: null, players: [], teams: [], filter: 'all', token: 0, quiz: null, shown: null, flash: null, importNote: null };
+const state = { me: null, players: [], teams: [], filter: 'all', token: 0, quiz: null, shown: null, flash: null, importNote: null, liveUndo: null };
 const role = () => state.me?.role;
 const isCoach = () => role() === 'coach';
 const canAdd = (sec) => !!sec && !sec.noAdd && (!sec.add || sec.add.includes(role()));
@@ -744,6 +753,89 @@ function trainingAddBox() {
   };
   return el('div', { class: 'card train-add' }, el('div', { class: 'train-add-row' }, input, el('button', { class: 'btn ball', type: 'button', textContent: '＋ 追加', onclick: add })), msg);
 }
+// ---------- ライブスコア(大会会場で、その場で付けるスコア) ----------
+// セット・試合の終わりは自動判定しない(大会ごとにルールが違うため)。コーチ・記録係が自分の判断で押す
+let liveTimer = null;
+function scheduleLiveRefresh() { // 開いている間だけ、5秒ごとに読み直す(他の人がつけた分も見えるように)
+  clearTimeout(liveTimer);
+  liveTimer = setTimeout(() => { if (location.hash.slice(1) === 'live') render(); }, 5000);
+}
+const liveScoreLine = (m) => [...(m.sets || []).map((s) => `${s.us}-${s.them}`), ...(m.status === 'in_progress' ? [`${m.cur_us}-${m.cur_them}`] : [])].join(', ') || '0-0';
+async function applyLivePoint(m, side) {
+  const r = window.TeamLogic.addPoint({ us: m.pts_us, them: m.pts_them, tiebreak: m.tiebreak }, side, m.no_ad);
+  const patch = { pts_us: r.game.us, pts_them: r.game.them, tiebreak: r.game.tiebreak, updated_at: new Date().toISOString() };
+  if (r.gameWon) patch[r.gameWon === 'us' ? 'cur_us' : 'cur_them'] = m[r.gameWon === 'us' ? 'cur_us' : 'cur_them'] + 1;
+  state.liveUndo = { id: m.id, prev: { pts_us: m.pts_us, pts_them: m.pts_them, tiebreak: m.tiebreak, cur_us: m.cur_us, cur_them: m.cur_them } };
+  await sb.from('live_matches').update(patch).eq('id', m.id);
+  render();
+}
+function finishLiveMatch(m) {
+  // 「このセットを終える」を押さずに試合を終えたときは、今のセットのゲーム数も、最後のセットとして記録に残す
+  const closeCur = (m.cur_us > 0 || m.cur_them > 0) ? { sets: [...(m.sets || []), { us: m.cur_us, them: m.cur_them }], cur_us: 0, cur_them: 0 } : {};
+  const finish = (winner) => async () => { await sb.from('live_matches').update({ ...closeCur, status: 'finished', winner }).eq('id', m.id); closeSheet(); render(); };
+  showSheet('試合を終える', el('p', { class: 'muted', textContent: 'どちらが勝ちましたか?' }),
+    el('div', { class: 'actions' },
+      el('button', { class: 'btn ball', type: 'button', textContent: 'こちらの勝ち', onclick: finish('us') }),
+      el('button', { class: 'btn', type: 'button', textContent: '相手の勝ち', onclick: finish('them') })));
+}
+// 終わったライブスコアを、そのまま「試合記録」の下書きに渡す(score・勝敗を埋めておく。メモなどは、そのあと手で足す)
+function saveLiveAsMatch(m) {
+  const score = window.TeamLogic.normalizeScore((m.sets || []).map((s) => `${s.us}-${s.them}`).join(', '));
+  openSheet(SECTIONS.matches, null, {
+    match_type: m.match_type, player_id: m.player_id, partner_id: m.partner_id, opponent: m.opponent, opponent_school: m.opponent_school,
+    slot: m.slot, format: m.slot ? '団体戦' : null, tournament: m.tournament, score,
+    result: m.winner === 'us' ? '勝' : m.winner === 'them' ? '負' : (window.TeamLogic.guessResult(score) || ''),
+  });
+}
+function liveCard(m, canEditLive) {
+  const p = playerOf(m.player_id), partner = playerOf(m.partner_id);
+  const names = [p && (partner ? `${p.name}・${partner.name}` : p.name), 'vs ' + (m.opponent || '相手') + (m.opponent_school ? `(${m.opponent_school})` : '')].filter(Boolean).join(' ');
+  const where = [m.tournament, m.slot].filter(Boolean).join(' ・ ');
+  const pts = window.TeamLogic.pointDisplay({ us: m.pts_us, them: m.pts_them, tiebreak: m.tiebreak });
+  const card = el('div', { class: 'card live' + (m.status === 'finished' ? ' done' : '') },
+    el('span', { class: 'badge live-badge', textContent: m.status === 'finished' ? (m.winner === 'us' ? '勝' : '負') : '●' }),
+    where ? el('div', { class: 'muted', textContent: where }) : null,
+    el('h3', { textContent: names }),
+    el('div', { class: 'live-sets', textContent: liveScoreLine(m) }));
+  if (m.status === 'in_progress') {
+    card.append(el('div', { class: 'live-points' }, el('b', { textContent: pts.us }), txt('–'), el('b', { textContent: pts.them })));
+    if (canEditLive) {
+      const tb = el('input', { type: 'checkbox', checked: !!m.tiebreak });
+      tb.addEventListener('change', async () => { await sb.from('live_matches').update({ pts_us: 0, pts_them: 0, tiebreak: tb.checked }).eq('id', m.id); render(); });
+      card.append(
+        el('div', { class: 'actions' },
+          el('button', { class: 'btn ball', type: 'button', textContent: 'こちら +1', onclick: () => applyLivePoint(m, 'us') }),
+          el('button', { class: 'btn', type: 'button', textContent: '相手 +1', onclick: () => applyLivePoint(m, 'them') }),
+          state.liveUndo?.id === m.id ? el('button', { class: 'ghost', type: 'button', textContent: '元に戻す', onclick: async () => {
+            await sb.from('live_matches').update(state.liveUndo.prev).eq('id', m.id); state.liveUndo = null; render();
+          } }) : null),
+        el('label', { class: 'check' }, tb, txt('タイブレーク中(点数をそのまま数える)')),
+        el('div', { class: 'actions' },
+          el('button', { class: 'ghost', type: 'button', textContent: 'このセットを終える', onclick: async () => {
+            await sb.from('live_matches').update({ sets: [...(m.sets || []), { us: m.cur_us, them: m.cur_them }], cur_us: 0, cur_them: 0, pts_us: 0, pts_them: 0, tiebreak: false }).eq('id', m.id);
+            render();
+          } }),
+          el('button', { class: 'ghost', type: 'button', textContent: '試合を終える', onclick: () => finishLiveMatch(m) })));
+    }
+  } else if (canEditLive) {
+    card.append(el('div', { class: 'actions' },
+      el('button', { class: 'btn ball', type: 'button', textContent: '試合記録に保存', onclick: () => saveLiveAsMatch(m) }),
+      el('button', { class: 'btn danger', type: 'button', textContent: '削除', onclick: async () => {
+        if (!confirm('削除しますか?')) return;
+        await sb.from('live_matches').delete().eq('id', m.id); render();
+      } })));
+  }
+  return card;
+}
+async function viewLive(main) {
+  const { data } = await sb.from('live_matches').select('*').order('status', { ascending: false }).order('created_at', { ascending: false });
+  const rows = data || [], canEditLive = isCoach() || role() === 'recorder';
+  main.append(el('p', { class: 'muted', textContent: '大会会場で、コーチ・記録係がその場でスコアを入力します。チームの全員が見られます(5秒おきに自動で更新します)。' }));
+  if (!rows.length) main.append(empty('🔴', '進行中の試合はありません。' + (canEditLive ? '下のボタンから始められます。' : '')));
+  else main.append(...rows.map((m) => liveCard(m, canEditLive)));
+  scheduleLiveRefresh();
+}
+
 async function viewTraining(main) {
   const [{ data: opts }, { data: logs }, { data: fit }] = await Promise.all([q('training_options', 'id', true), sb.from('training_logs').select('*'), q('fitness_records', 'taken_on', false)]);
   const options = opts || [], rows = logs || [], today = todayJst();
@@ -1226,7 +1318,8 @@ async function render() {
   else if (key === 'announcements') await viewAnnouncements(main, sec); else if (key === 'events') await viewEvents(main, sec);
   else if (key === 'account') viewAccount(main);
   else if (key === 'tests') await viewTests(main, sec); else if (key === 'fitness') await viewFitness(main, sec);
-  else if (key === 'training') await viewTraining(main); else if (sec) await viewList(main, key, sec);
+  else if (key === 'training') await viewTraining(main); else if (key === 'live') await viewLive(main);
+  else if (sec) await viewList(main, key, sec);
   if (token !== state.token) return; // 画面を移動した後の古い結果は捨てる
   const fabSec = key === 'home' ? (canAdd(SECTIONS.matches) ? SECTIONS.matches : null) : key === 'tests' ? (isCoach() ? SECTIONS.quiz : null) : canAdd(sec) ? sec : null;
   $('fab').hidden = !fabSec || !!state.quiz; if (fabSec) { $('fab').textContent = fabSec.fab; $('fab').onclick = () => openSheet(fabSec); }
