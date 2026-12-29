@@ -309,7 +309,53 @@
     return { us: label(game.us), them: label(game.them) };
   }
 
-  const api = { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, RESULTS, MATCH_TYPES, FORMATS, SLOTS, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay };
+  // 今サーブを打つ側。server は「今のゲームを最初にサーブした側」(us / them / 未定は null)。タイブレーク中は、1本目のあと2本ずつで交代する
+  function currentServer(m) {
+    if (!m.server || !m.tiebreak) return m.server || null;
+    return Math.floor((m.pts_us + m.pts_them + 1) / 2) % 2 ? otherSide(m.server) : m.server;
+  }
+  const otherSide = (side) => (side === 'us' ? 'them' : 'us');
+  // 1ポイント進めたあとに保存する中身。kind は決まり方({ how, shot })で、選ばなければ null
+  // how: winner(決めた) / ace / error(取られた側のミス) / df(ダブルフォルト)
+  function livePointPatch(m, side, kind) {
+    const r = addPoint({ us: m.pts_us, them: m.pts_them, tiebreak: m.tiebreak }, side, m.no_ad);
+    const point = { w: side, how: kind?.how || null, shot: kind?.shot || null, sv: currentServer(m), set: (m.sets || []).length + 1 };
+    const patch = { pts_us: r.game.us, pts_them: r.game.them, tiebreak: r.game.tiebreak, points: [...(m.points || []), point] };
+    if (r.gameWon) {
+      const cur = r.gameWon === 'us' ? 'cur_us' : 'cur_them';
+      patch[cur] = m[cur] + 1;
+      if (m.server) patch.server = otherSide(m.server); // ゲームごとに、サーブを交代する
+    }
+    return patch;
+  }
+  // 今のセットを閉じるときに保存する中身。タイブレークの途中なら、点数の多い側に1ゲームを足す(6-6 のままにしない)
+  function closeSetPatch(m) {
+    const done = { us: m.cur_us, them: m.cur_them }, tb = m.tiebreak && m.pts_us !== m.pts_them;
+    if (tb) done[m.pts_us > m.pts_them ? 'us' : 'them'] += 1;
+    const patch = { sets: done.us || done.them ? [...(m.sets || []), done] : (m.sets || []), cur_us: 0, cur_them: 0, pts_us: 0, pts_them: 0, tiebreak: false };
+    if (tb && m.server) patch.server = otherSide(m.server); // タイブレークを先にサーブした側は、次のセットではレシーブから
+    return patch;
+  }
+  const SHOTS = ['フォア', 'バック', 'フォアボレー', 'バックボレー', 'スマッシュ'];
+  // ポイントの決まり方を、短い言葉にする(選んでいなければ空)
+  function pointLabel(p) {
+    if (p.how === 'ace') return 'サービスエース';
+    if (p.how === 'df') return 'ダブルフォルト';
+    return p.how ? `${p.shot || ''}${p.how === 'winner' ? 'ウィナー' : 'ミス'}` : '';
+  }
+  // どちらが、何を何本したか。ミスとダブルフォルトは、点を取った側ではなく、ミスをした側に数える。多い順
+  function pointStats(points) {
+    const count = { us: {}, them: {} };
+    for (const p of points || []) {
+      const label = pointLabel(p); if (!label) continue;
+      const who = p.how === 'error' || p.how === 'df' ? otherSide(p.w) : p.w;
+      count[who][label] = (count[who][label] || 0) + 1;
+    }
+    const list = (c) => Object.entries(c).sort((a, b) => b[1] - a[1]);
+    return { us: list(count.us), them: list(count.them) };
+  }
+
+  const api = { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, RESULTS, MATCH_TYPES, FORMATS, SLOTS, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay, currentServer, livePointPatch, closeSetPatch, SHOTS, pointLabel, pointStats };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TeamLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);
