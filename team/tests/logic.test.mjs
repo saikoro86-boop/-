@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-const { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay } = createRequire(import.meta.url)('../web/logic.js');
+const { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay, currentServer, livePointPatch, closeSetPatch, pointLabel, pointStats } = createRequire(import.meta.url)('../web/logic.js');
 
 test('スコアの表記を半角にそろえる', () => {
   assert.equal(normalizeScore('６－４、３ー６  7-5'), '6-4, 3-6 7-5');
@@ -306,4 +306,46 @@ test('ライブスコア: タイブレーク中は、点数をそのまま数字
   assert.equal(r.gameWon, null);
   assert.deepEqual(r.game, { us: 7, them: 6, tiebreak: true });
   assert.deepEqual(pointDisplay(r.game), { us: '7', them: '6' });
+});
+
+const live = (o = {}) => ({ pts_us: 0, pts_them: 0, cur_us: 0, cur_them: 0, sets: [], points: [], tiebreak: false, no_ad: false, server: 'us', ...o });
+
+test('ライブスコア: サーブは、ゲームが終わるごとに交代する。未定のままなら未定', () => {
+  assert.equal(livePointPatch(live(), 'us').server, undefined, 'ゲームの途中では変わらない');
+  const p = livePointPatch(live({ pts_us: 3 }), 'us');
+  assert.equal(p.server, 'them');
+  assert.equal(p.cur_us, 1);
+  assert.equal(livePointPatch(live({ pts_us: 3, server: null }), 'us').server, undefined);
+});
+
+test('ライブスコア: タイブレークのサーブは、1本目のあと2本ずつで交代する', () => {
+  const order = [0, 1, 2, 3, 4, 5, 6].map((n) => currentServer(live({ tiebreak: true, pts_us: n })));
+  assert.deepEqual(order, ['us', 'them', 'them', 'us', 'us', 'them', 'them']);
+  assert.equal(currentServer(live({ tiebreak: true, server: null })), null);
+});
+
+test('ライブスコア: ポイントの決まり方を記録する(選ばなくても点は入る)', () => {
+  const p = livePointPatch(live(), 'us', { how: 'error', shot: 'バックボレー' });
+  assert.deepEqual(p.points, [{ w: 'us', how: 'error', shot: 'バックボレー', sv: 'us', set: 1 }]);
+  assert.equal(p.pts_us, 1);
+  assert.equal(livePointPatch(live(), 'them').points[0].how, null);
+});
+
+test('ライブスコア: 内訳は、ミスをした側に数える', () => {
+  const st = pointStats([
+    { w: 'us', how: 'winner', shot: 'フォア' }, { w: 'us', how: 'error', shot: 'バックボレー' },
+    { w: 'them', how: 'df' }, { w: 'us', how: 'winner', shot: 'フォア' }, { w: 'us', how: null }]);
+  assert.deepEqual(st, { us: [['フォアウィナー', 2], ['ダブルフォルト', 1]], them: [['バックボレーミス', 1]] });
+  assert.equal(pointLabel({ how: 'ace' }), 'サービスエース');
+});
+
+test('ライブスコア: タイブレーク中にセットを終えると、点数の多い側が1ゲームを取り、次のセットのサーブが入れ替わる', () => {
+  const p = closeSetPatch(live({ cur_us: 6, cur_them: 6, pts_us: 7, pts_them: 4, tiebreak: true }));
+  assert.deepEqual(p.sets, [{ us: 7, them: 6 }]);
+  assert.equal(p.server, 'them');
+  assert.equal(p.tiebreak, false);
+  const n = closeSetPatch(live({ cur_us: 6, cur_them: 4 }));
+  assert.deepEqual(n.sets, [{ us: 6, them: 4 }]);
+  assert.equal(n.server, undefined, 'ふつうの終わり方では、サーブはゲームの終わりにもう交代している');
+  assert.deepEqual(closeSetPatch(live()).sets, [], '0-0 のセットは残さない');
 });

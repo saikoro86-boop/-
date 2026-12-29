@@ -479,6 +479,9 @@ create table if not exists live_matches (
   status text not null default 'in_progress' check (status in ('in_progress', 'finished')),
   winner text check (winner is null or winner in ('us', 'them'))
 );
+-- サーブと、ポイントの決まり方(あとから足した列)
+alter table live_matches add column if not exists server text check (server in ('us', 'them')); -- 今のゲームを最初にサーブした側。未定は null
+alter table live_matches add column if not exists points jsonb not null default '[]'; -- 1ポイントごとの記録。例: [{"w":"us","how":"winner","shot":"フォア","sv":"us","set":1}]
 alter table live_matches enable row level security;
 drop policy if exists live_matches_read on live_matches;
 create policy live_matches_read on live_matches for select to authenticated using (true);
