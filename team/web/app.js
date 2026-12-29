@@ -730,7 +730,22 @@ function trainingRow(o, cur, today) {
   let val = cur?.count || 0;
   const nSpan = el('span', { class: 'step-n', textContent: val });
   const memo = el('input', { type: 'text', placeholder: 'メモ(任意)', value: cur?.memo || '' });
-  const save = () => sb.from('training_logs').upsert({ option_id: o.id, done_on: today, count: val, memo: memo.value || null }, { onConflict: 'player_id,option_id,done_on' });
+  const msg = el('p', { class: 'msg', hidden: true }); // 失敗したときだけ出す(ふだんの余白を増やさない)
+  // 続けて押したとき、古い回数があとから届いて上書きしないように、1つずつ送る。送っている間に変わった分は、終わってから最新の値で送り直す
+  let saving = false, changed = false;
+  const save = async () => {
+    changed = true;
+    if (saving) return;
+    saving = true;
+    let error = null;
+    while (changed) {
+      changed = false;
+      ({ error } = await sb.from('training_logs').upsert({ option_id: o.id, done_on: today, count: val, memo: memo.value || null }, { onConflict: 'player_id,option_id,done_on' })); // await しないと、送信されない
+    }
+    saving = false;
+    msg.textContent = error ? '保存できませんでした。電波を確かめて、もう一度変えてください' : '';
+    msg.hidden = !error;
+  };
   const step = (d) => () => { val = Math.max(0, val + d); nSpan.textContent = val; save(); };
   memo.addEventListener('change', save);
   return el('div', { class: 'card train-card' },
@@ -739,7 +754,7 @@ function trainingRow(o, cur, today) {
         el('button', { class: 'step-btn', type: 'button', 'aria-label': '減らす', textContent: '−', onclick: step(-1) }),
         nSpan,
         el('button', { class: 'step-btn', type: 'button', 'aria-label': '増やす', textContent: '＋', onclick: step(1) }))),
-    memo);
+    memo, msg);
 }
 // 新しいメニューをその場で追加する小さな入力欄(選手もコーチも使える。チーム全員の選択肢に入る)
 function trainingAddBox() {
@@ -1276,9 +1291,13 @@ async function viewTests(main, sec) {
   if (run) {
     if (run.i >= run.qs.length) {
       const score = Math.round((run.ok / run.qs.length) * 100);
-      sb.from('tests').insert({ taken_on: todayJst(), title: `${run.level}テスト`, kind: run.level, player_id: state.me.id, score });
+      // 保存は、1回の挑戦につき1件だけ(画面を描き直しても増やさない)。.then を付けないと、送信されない
+      run.save ??= sb.from('tests').insert({ taken_on: todayJst(), title: `${run.level}テスト`, kind: run.level, player_id: state.me.id, score }).then((r) => r);
+      const { error } = await run.save;
+      if (error) run.save = null; // もう一度保存できるようにする
       main.append(el('div', { class: 'card', style: 'text-align:center' }, ring(score, 120), el('h3', { textContent: `${run.qs.length}問中 ${run.ok}問 正解` }),
-        el('p', { class: 'muted', textContent: '結果は「みんなの結果」に残りました。' }), el('button', { class: 'btn ball', type: 'button', textContent: '戻る', onclick: () => { state.quiz = null; render(); } })));
+        el('p', { class: error ? 'msg' : 'muted', textContent: error ? '結果を保存できませんでした。電波を確かめて、もう一度押してください。' : '結果は「みんなの結果」に残りました。' }),
+        error ? el('button', { class: 'btn', type: 'button', style: 'margin-right:10px', textContent: 'もう一度保存', onclick: () => render() }) : null, el('button', { class: 'btn ball', type: 'button', textContent: '戻る', onclick: () => { state.quiz = null; render(); } })));
       return;
     }
     const qr = run.qs[run.i];
