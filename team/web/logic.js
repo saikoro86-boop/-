@@ -286,7 +286,30 @@
     const t = Date.parse(updatedAt);
     return !(t > 0) || nowMs - t >= hours * 3600 * 1000;
   }
-  const api = { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, RESULTS, MATCH_TYPES, FORMATS, SLOTS, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab };
+
+  // ===== ライブスコア(会場で、その場で付けるスコア)の、点数の進め方だけを扱う純粋関数 =====
+  // ゲーム(1ゲーム)の中の得点だけを見る。セットの終わり・試合の終わりは、スコアラーが自分で判断して押す(大会ごとにルールが違うため)
+  // game: { us, them, tiebreak }。タイブレーク中は、得点をそのまま数字で数え、終わりはスコアラーが判断する(得点の目標が大会によって違うため)
+  function addPoint(game, side, noAd) {
+    const g = { us: game.us, them: game.them, tiebreak: !!game.tiebreak };
+    g[side] += 1;
+    if (g.tiebreak) return { game: g, gameWon: null };
+    const lead = g.us - g.them, min = Math.min(g.us, g.them), max = Math.max(g.us, g.them);
+    // 通常: 4点以上・2点差で決着。ノーアド方式は、デュース(3-3)から次の1点で決着
+    const decided = (max >= 4 && Math.abs(lead) >= 2) || (noAd && min >= 3 && Math.abs(lead) === 1);
+    if (decided) return { game: { us: 0, them: 0, tiebreak: false }, gameWon: lead > 0 ? 'us' : 'them' };
+    return { game: g, gameWon: null };
+  }
+  // 今のゲームの点数を、画面に出す形にする(0/15/30/40・デュース・アドバンテージ)
+  function pointDisplay(game) {
+    if (game.tiebreak) return { us: String(game.us), them: String(game.them) };
+    const lead = game.us - game.them, min = Math.min(game.us, game.them);
+    if (min >= 3 && Math.abs(lead) === 1) return lead > 0 ? { us: 'AD', them: '40' } : { us: '40', them: 'AD' };
+    const label = (n) => ['0', '15', '30', '40'][Math.min(n, 3)];
+    return { us: label(game.us), them: label(game.them) };
+  }
+
+  const api = { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, RESULTS, MATCH_TYPES, FORMATS, SLOTS, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TeamLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);
