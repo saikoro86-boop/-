@@ -484,3 +484,5 @@ drop policy if exists live_matches_read on live_matches;
 create policy live_matches_read on live_matches for select to authenticated using (true);
 drop policy if exists live_matches_write on live_matches;
 create policy live_matches_write on live_matches for all to authenticated using (is_coach() or is_recorder()) with check (is_coach() or is_recorder());
+-- このテーブルは、schema.sql を最初から流す前提の下の一括 grant より後に作ったので、ここでも明示しておく(無くても動くが、保険)
+grant select, insert, update, delete on public.live_matches to authenticated;
