@@ -186,6 +186,16 @@ function ring(pct, size = 88) {
   const t = mk('text', { x: 40, y: 47, 'text-anchor': 'middle', class: 'ring-t' }); t.textContent = pct == null ? '–' : pct + '%'; s.append(t);
   return s;
 }
+// ボタン1つで終わる書き込み(出欠・承認・削除)を送る。失敗したら知らせて、画面はそのまま残す(電波がないときに描き直すと、中身が消えるため)
+// 送っている間は、並んだボタンを押せなくする(二度押しや、「承認」と「却下」の両押しを防ぐ)
+async function sendOrWarn(e, query, message) {
+  const btns = [...e.currentTarget.parentNode.children];
+  for (const b of btns) b.disabled = true;
+  const { error } = await query;
+  if (!error) return render();
+  for (const b of btns) b.disabled = false;
+  alert(message + '。電波を確かめて、もう一度押してください');
+}
 const empty = (icon, msg) => el('div', { class: 'empty' }, el('b', { textContent: icon }), msg);
 const q = (table, col, asc) => sb.from(table).select('*').order(col, { ascending: asc, nullsFirst: false });
 // 本人とコーチだけが見られるもの(ノート・目標)を、画面側でも絞る
@@ -546,10 +556,9 @@ function matchCard(m, sec, inTournament) {
   const pendingBox = m.pending ? el('div', { class: 'pending-box' }, chip('確認待ち(自動取り込み)', 'new'),
     m.source_url ? el('a', { href: safeUrl(m.source_url) || '#', target: '_blank', rel: 'noopener', textContent: '元のPDFを見る' }) : null,
     el('div', { class: 'actions' },
-      el('button', { class: 'btn ball', type: 'button', textContent: '✓ 承認(全員に表示)', onclick: async () => { await sb.from('matches').update({ pending: false }).eq('id', m.id); render(); } }),
-      el('button', { class: 'btn danger', type: 'button', textContent: '違う(削除)', onclick: async () => {
-        if (!confirm('削除しますか?')) return;
-        await sb.from('matches').delete().eq('id', m.id); render();
+      el('button', { class: 'btn ball', type: 'button', textContent: '✓ 承認(全員に表示)', onclick: (e) => sendOrWarn(e, sb.from('matches').update({ pending: false }).eq('id', m.id), '承認できませんでした') }),
+      el('button', { class: 'btn danger', type: 'button', textContent: '違う(削除)', onclick: (e) => {
+        if (confirm('削除しますか?')) sendOrWarn(e, sb.from('matches').delete().eq('id', m.id), '削除できませんでした');
       } }))) : null;
   return el('div', { class: 'card match ' + cls }, el('span', { class: 'stripe' }),
     el('span', { class: 'badge', textContent: m.result === '引分' ? '△' : m.result || '–' }),
@@ -641,8 +650,8 @@ function genericCard(key, row, sec) {
   if (sec?.approval && !row.approved) {
     wrap.prepend(chip(isCoach() ? '承認待ち' : '承認待ち(コーチが確認中)', 'new'));
     if (isCoach()) wrap.append(el('div', { class: 'actions' },
-      el('button', { class: 'btn ball', type: 'button', textContent: '承認して公開', onclick: async () => { await sb.from(sec.table).update({ approved: true }).eq('id', row.id); render(); } }),
-      el('button', { class: 'btn danger', type: 'button', textContent: '却下', onclick: async () => { await sb.from(sec.table).delete().eq('id', row.id); render(); } })));
+      el('button', { class: 'btn ball', type: 'button', textContent: '承認して公開', onclick: (e) => sendOrWarn(e, sb.from(sec.table).update({ approved: true }).eq('id', row.id), '承認できませんでした') }),
+      el('button', { class: 'btn danger', type: 'button', textContent: '却下', onclick: (e) => sendOrWarn(e, sb.from(sec.table).delete().eq('id', row.id), '却下できませんでした') })));
   }
   if (row.source) wrap.append(chip(row.source));
   for (const tag of (row.tags || '').split(/[,、]/).map((x) => x.trim()).filter(Boolean)) wrap.append(chip('#' + tag, 'ball'));
@@ -854,9 +863,8 @@ function liveCard(m, canEditLive) {
   if (!playing && canEditLive) {
     card.append(el('div', { class: 'actions' },
       el('button', { class: 'btn ball', type: 'button', textContent: '試合記録に保存', onclick: () => saveLiveAsMatch(m) }),
-      el('button', { class: 'btn danger', type: 'button', textContent: '削除', onclick: async () => {
-        if (!confirm('削除しますか?')) return;
-        await sb.from('live_matches').delete().eq('id', m.id); render();
+      el('button', { class: 'btn danger', type: 'button', textContent: '削除', onclick: (e) => {
+        if (confirm('削除しますか?')) sendOrWarn(e, sb.from('live_matches').delete().eq('id', m.id), '削除できませんでした');
       } })));
   }
   return card;
@@ -955,10 +963,9 @@ function attendanceBlock(ev, att) {
   const mates = members().filter((p) => p.team_id === state.me.team_id), by = (s) => mates.filter((p) => rows.some((r) => r.player_id === p.id && r.status === s));
   const team = el('details', { class: 'reads' }, el('summary', { textContent: `チームの回答: 行く ${by('yes').length} ・ 遅れる ${by('late').length} ・ 行けない ${by('no').length}` }),
     ...ATT.map(([s, l]) => by(s).length ? el('div', {}, el('b', { class: 'muted', textContent: l + ': ' }), by(s).map((p) => chip(p.name))) : null));
-  return el('div', {}, el('div', { class: 'chips att' }, ATT.map(([s, l]) => el('button', { class: 'pill' + (mine?.status === s ? ' on' : ''), type: 'button', textContent: l, onclick: async () => {
-    await (mine ? sb.from('attendance').update({ status: s }).eq('id', mine.id) : sb.from('attendance').insert({ event_id: ev.id, player_id: state.me.id, status: s }));
-    render();
-  } }))), team);
+  return el('div', {}, el('div', { class: 'chips att' }, ATT.map(([s, l]) => el('button', { class: 'pill' + (mine?.status === s ? ' on' : ''), type: 'button', textContent: l,
+    // 1人1回答。別のスマホで先に答えていても失敗しないように、あれば書き換え、なければ足す
+    onclick: (e) => sendOrWarn(e, sb.from('attendance').upsert({ event_id: ev.id, player_id: state.me.id, status: s }, { onConflict: 'event_id,player_id' }), '出欠を保存できませんでした') }))), team);
 }
 
 // ---------- 問題(今日の一問・テスト共通) ----------
