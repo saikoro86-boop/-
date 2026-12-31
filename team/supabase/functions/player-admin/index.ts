@@ -22,12 +22,15 @@ Deno.serve(async (req) => {
     const body = await req.json();
     const action = body.action ?? 'create';
 
-    // 新しいコードを作って、ハッシュだけ保存する(それまでのコードは無効にする)
+    // 新しいコードを作って、ハッシュだけ保存する。保存できてから、それまでのコードを無効にする。
+    // 先に無効にすると、保存に失敗したとき選手がどのコードでも入れなくなる。無効化の失敗も、握りつぶさず知らせる
     const issue = async (profileId: string) => {
-      await admin.from('login_codes').update({ revoked: true }).eq('profile_id', profileId);
       const code = newCode();
-      const { error } = await admin.from('login_codes').insert({ code_hash: await hashCode(code), profile_id: profileId });
+      const hash = await hashCode(code);
+      const { error } = await admin.from('login_codes').insert({ code_hash: hash, profile_id: profileId });
       if (error) throw error;
+      const { error: revokeError } = await admin.from('login_codes').update({ revoked: true }).eq('profile_id', profileId).neq('code_hash', hash);
+      if (revokeError) throw revokeError;
       return code;
     };
 
@@ -95,10 +98,14 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'retire') {
-      await admin.from('profiles').update({ active: false }).eq('id', playerId);
-      await admin.from('login_codes').update({ revoked: true }).eq('profile_id', playerId);
+      // 途中で失敗したら、「退部にした」と返さない(画面は失敗を知らせ、もう一度押せる)。順番は、止める効きが強い「退部」から
+      const { error: deactivateError } = await admin.from('profiles').update({ active: false }).eq('id', playerId);
+      if (deactivateError) throw deactivateError;
+      const { error: revokeError } = await admin.from('login_codes').update({ revoked: true }).eq('profile_id', playerId);
+      if (revokeError) throw revokeError;
       // すでにログイン済みのスマホも、数時間以内に入れなくなる(約10年の利用停止)
-      await admin.auth.admin.updateUserById(playerId, { ban_duration: '87600h' });
+      const { error: banError } = await admin.auth.admin.updateUserById(playerId, { ban_duration: '87600h' });
+      if (banError) throw banError;
       return json({ ok: true });
     }
     return json({ error: 'unknown_action' }, 400);
