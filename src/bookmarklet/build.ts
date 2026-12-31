@@ -7,8 +7,7 @@
  * アプリの URL の #import=<base64> に載せて開くだけ。サイトへの追加リクエストはしない。
  *
  * 奈良市・生駒市(かしかん方式)と木津川市は、別々のブックマークレットにする(2026-12 に変更)。
- * 1つにまとめると文字数が長くなりすぎ、iPhone のブックマーク編集画面で貼り付けた住所が
- * 途中で切れて動かなくなることがあったため。使う側は、自分の市のものだけ登録すればよい。
+ * 1つにまとめると文字数が長くなるため。使う側は、自分の市のものだけ登録すればよい。
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import * as ts from "typescript";
@@ -32,7 +31,7 @@ const transpile = (file: string) =>
     .outputText.replace(/^import [^;]*;\s*$/gm, "") // 型の import と、上でつなげるファイルからの import だけなので除去
     .replace(/\bexport\s+/g, "");
 
-const kashikanEntry = (appUrl: string, workerUrl: string) => `
+const kashikanEntry = (appUrl: string) => `
 var html = document.documentElement.outerHTML;
 var site = kashikanSiteOf(location.href);
 if (!site) {
@@ -43,13 +42,6 @@ if (!site) {
     alert("読み取れませんでした。「目的で検索」でテニスを選び、表示を「1日」にした、○や×の表が出ている画面で押してください。(日付: " + kashikanPageDate(html) + " / 表の数: " + (html.split('class="koma-area"').length - 1) + ")");
   } else {
     var payload = { source: "import", importedAt: new Date().toISOString(), slots: page.slots, covers: [{ s: page.site, d: page.date }] };
-    // 自宅PCが止まっている間だけ使われる、緊急の共有(詳しくは worker/README.md)。送れなくても取り込み自体は続ける
-    if (${JSON.stringify(workerUrl)} && navigator.sendBeacon) {
-      try {
-        var shareBody = JSON.stringify({ sites: [page.site], slots: page.slots, status: [], contacts: {}, courtCodes: {}, facilityUrls: {} });
-        navigator.sendBeacon(${JSON.stringify(workerUrl)} + "/ingest-phone", new Blob([shareBody], { type: "application/json" }));
-      } catch (e) { /* 共有できなくても、このスマホへの取り込みは続ける */ }
-    }
     var b64 = btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
     location.href = ${JSON.stringify(appUrl)} + "#import=" + b64;
   }
@@ -67,20 +59,28 @@ if (!slots.length) {
   location.href = ${JSON.stringify(appUrl)} + "#import=" + b64;
 }`;
 
-/** ブックマークレットの中身(JavaScript)。appUrl は、取り込んだ結果を渡すアプリの住所。workerUrl は、奈良市・生駒市の分を、自宅PCが止まっている間だけ全員と共有するための中継役の住所(空なら共有しない。木津川市では使わない) */
-export function bookmarkletCode(appUrl: string, workerUrl = "", target: BookmarkletTarget = "kashikan"): string {
-  const entry = target === "kashikan" ? kashikanEntry(appUrl, workerUrl) : kizugawaEntry(appUrl);
+/** ブックマークレットの中身(JavaScript)。appUrl は、取り込んだ結果を渡すアプリの住所 */
+export function bookmarkletCode(appUrl: string, target: BookmarkletTarget = "kashikan"): string {
+  const entry = target === "kashikan" ? kashikanEntry(appUrl) : kizugawaEntry(appUrl);
   return `(function(){${SOURCES[target].map(transpile).join("\n")}\n${entry}\n})();`;
+}
+
+/**
+ * ブックマークに登録する文字(javascript:…)。1行にするので、説明文(// …)が残っていると、そこから後ろが全部無効になる。
+ * 実際に 2026-12-23〜31 の間、それで「押しても何も起きない」状態だった。必ず、全体から説明文を取り除いてから1行にする
+ */
+export function bookmarkletHref(appUrl: string, target: BookmarkletTarget = "kashikan"): string {
+  const code = ts.transpileModule(bookmarkletCode(appUrl, target), {
+    compilerOptions: { target: ts.ScriptTarget.ES2019, module: ts.ModuleKind.ESNext, removeComments: true },
+  }).outputText;
+  return "javascript:" + encodeURIComponent(code.replace(/\n\s*/g, " ").trim());
 }
 
 function main() {
   const APP_URL = process.env.APP_URL ?? "https://saikoro86-boop.github.io/-/";
-  const WORKER_URL = process.env.WORKER_URL ?? "https://sweet-bird-6d99.saikoro86.workers.dev";
   const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
-  const toBookmarklet = (target: BookmarkletTarget) => "javascript:" + encodeURIComponent(bookmarkletCode(APP_URL, WORKER_URL, target).replace(/\n\s*/g, " "));
-
-  const kashikanBm = toBookmarklet("kashikan");
-  const kizugawaBm = toBookmarklet("kizugawa");
+  const kashikanBm = bookmarkletHref(APP_URL, "kashikan");
+  const kizugawaBm = bookmarkletHref(APP_URL, "kizugawa");
 
   writeFileSync(
     "public/bookmarklet.html",
@@ -113,7 +113,6 @@ section{border-top:1px solid #ccc;margin-top:2em;padding-top:1em}</style></head>
 <li>表示が<b>「1日」</b>で、○や×の表が出ている画面で、登録したブックマークを押す。</li>
 <li>このアプリが開き、その日の空きが出ます。ほかの日も見たいときは、日を変えて、もう一度押します(取り込んだ日は、たまっていきます)。</li>
 </ol>
-<p>自宅PCが止まっている間だけ、この取り込みがほかの2人にも共有されます(自宅PCが動いていれば、そちらが優先されます)。</p>
 </section>
 
 <section>
@@ -135,7 +134,9 @@ section{border-top:1px solid #ccc;margin-top:2em;padding-top:1em}</style></head>
 </ol>
 </section>
 
-<p style="margin-top:2em;">押してすぐアプリに出る分は、<b>このスマホにだけ</b>保存されます(ほかの人の画面にはすぐには出ません)。24時間たつと「古い可能性」と表示されます。奈良市・生駒市は、上の通り別経路でも送られ、自宅PCが止まっていれば、次の自動更新(最大3時間後)でほかの2人の画面にも反映されます。</p>
+<p style="margin-top:2em;">取り込んだ分は、すぐにこのスマホのアプリに出ます。ほかの2人の画面にも、アプリを開き直すと出ます(24時間まで)。</p>
+<p><b>橿原市・香芝市・大和郡山市など(奈良スーパーアプリの11市町村)は、取り込みは要りません。</b>自宅PCが止まっていても、自動で更新されます。急ぐときは、アプリの更新ボタンを押してください。</p>
+<p><b>2026年12月31日より前に「奈良・生駒」を登録した人は、登録し直してください。</b>前のものは、押しても動きません。</p>
 <p>押しても何も起きないときは、予約サイトがこの仕組みを止めている可能性があります。そのときは教えてください。</p>
 <p><a href="./">アプリに戻る</a></p>
 </body></html>`,

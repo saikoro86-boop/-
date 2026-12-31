@@ -88,17 +88,41 @@ async function safeEqual(a, b) {
         diff |= x[i] ^ y[i];
     return diff === 0;
 }
+const PHONE_KEEP_MS = 24 * 3600e3;
+const PHONE_MAX = 10000;
 /**
- * 自宅PCの取り込みデータが、まだ新しいか(この時間以内か)。
- * 新しければそちらを優先し、古ければ(PCが止まっている間だけ)スマホの取り込みに切り替える。
- * src/courts/ingest.ts の mergeIngest の maxAgeH(既定6時間)と合わせてある
+ * スマホから届いた取り込みを、保存してある分に重ねる。届いた範囲(covers)だけを入れ替え、ほかのエリア・日は残す。
+ * 24時間より前に取り込んだ分は捨てる。時刻は、送ってきた側ではなく、受け取った時刻にする。使えない中身なら null
  */
-function isFreshIngest(updatedAt, nowMs, maxAgeH = 6) {
-    const t = Date.parse(updatedAt);
-    if (isNaN(t))
-        return false;
-    const ageH = (nowMs - t) / 3600e3;
-    return ageH >= 0 && ageH <= maxAgeH;
+function mergePhone(stored, body, allowedSites, nowMs = Date.now()) {
+    const b = body;
+    if (!b || typeof b !== "object" || !Array.isArray(b.covers) || !b.covers.length || b.covers.length > 40)
+        return null;
+    const covers = [];
+    for (const c of b.covers) {
+        if (!c || typeof c.s !== "string" || !allowedSites.includes(c.s))
+            return null;
+        if (c.d !== undefined && !(typeof c.d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(c.d)))
+            return null;
+        covers.push(c.d ? { s: c.s, d: c.d } : { s: c.s });
+    }
+    const covered = (site, date) => covers.some((c) => c.s === site && (!c.d || c.d === date));
+    const valid = validateIngest({ sites: covers.map((c) => c.s), slots: b.slots }, allowedSites, PHONE_MAX);
+    if (!valid)
+        return null;
+    const now = new Date(nowMs).toISOString();
+    const fresh = (t) => !!t && nowMs - Date.parse(t) < PHONE_KEEP_MS;
+    const old = stored ?? { slots: [], at: {}, days: {} };
+    const at = Object.fromEntries(Object.entries(old.at).filter(([, t]) => fresh(t)));
+    const days = Object.fromEntries(Object.entries(old.days).filter(([k, t]) => fresh(t) && !covered(k.split("|")[0], k.split("|")[1])));
+    const kept = old.slots.filter((s) => !covered(s.site, s.date) && (days[`${s.site}|${s.date}`] || (at[s.site] && !Object.keys(old.days).some((k) => k.startsWith(s.site + "|")))));
+    for (const c of covers) {
+        at[c.s] = now;
+        if (c.d)
+            days[`${c.s}|${c.d}`] = now;
+    }
+    const slots = [...kept, ...valid.slots.filter((s) => covered(s.site, s.date))];
+    return slots.length > PHONE_MAX ? null : { source: "import", importedAt: now, slots, at, days };
 }
 const ghHeaders = (token) => ({
     authorization: `Bearer ${token}`,
@@ -173,32 +197,10 @@ export default {
             await env.INGEST.put("kashikan", JSON.stringify(data), { expirationTtl: 86400 }); // 24時間で自然に消える
             return json({ ok: true, updatedAt: data.updatedAt, sites: data.sites, slots: data.slots.length }, 200, "*");
         }
-        // スマホのブックマークレットから、奈良市・生駒市の空きを受け取る(緊急用。自宅PCが止まっている間だけ使われる)。
-        // 合言葉は不要(ブックマークレットの中に秘密を書けないため)。その代わり、自宅PCのデータが新しければ、そちらを優先する
-        if (request.method === "POST" && path0 === "/ingest-phone") {
-            let body = null;
-            try {
-                body = await request.json();
-            }
-            catch { /* 壊れた本文 */ }
-            if (!env.INGEST)
-                return json({ error: "kv_not_configured" }, 500, "*");
-            const data = validateIngest(body, ["奈良市", "生駒市"], 500); // スマホの取り込みは、せいぜい1〜2日分なので件数は絞る
-            if (!data)
-                return json({ error: "bad_data" }, 400, "*");
-            await env.INGEST.put("kashikan-phone", JSON.stringify(data), { expirationTtl: 86400 });
-            return json({ ok: true, updatedAt: data.updatedAt, sites: data.sites, slots: data.slots.length }, 200, "*");
-        }
-        // ビルドが、取り込んだデータを読む(公開データなので、合言葉は不要)。
-        // 自宅PCのデータが新しければそれを使う。古い・無いときだけ、スマホの取り込みに切り替える
+        // ビルドが、自宅PCから取り込んだデータを読む(公開データなので、合言葉は不要)。古いかどうかは、ビルドが判断する
         if (request.method === "GET" && path0 === "/ingest-data") {
-            const pcRaw = env.INGEST ? await env.INGEST.get("kashikan") : null;
-            const pc = pcRaw ? JSON.parse(pcRaw) : null;
-            if (pc && isFreshIngest(pc.updatedAt, Date.now()))
-                return json(pc, 200, "*");
-            const phoneRaw = env.INGEST ? await env.INGEST.get("kashikan-phone") : null;
-            const phone = phoneRaw ? JSON.parse(phoneRaw) : null;
-            return json(phone ?? pc ?? null, 200, "*");
+            const raw = env.INGEST ? await env.INGEST.get("kashikan") : null;
+            return json(raw ? JSON.parse(raw) : null, 200, "*");
         }
         const origin = request.headers.get("origin");
         // 画面を置いているサイト以外からは、受け付けない
@@ -235,6 +237,26 @@ export default {
                 if (status !== 204)
                     return json({ error: "github_dispatch", status }, 502, o);
                 return json({ result: "started" }, 200, o);
+            }
+            // スマホで取り込んだ空きを、ほかの人にも見せる(画面が送り、画面が読む。ビルドは使わない)。
+            // 画面には秘密を置けないので、合言葉は無い。そのぶん、エリア・型・件数を検査し、24時間で消す
+            if (path === "/phone" && (request.method === "GET" || request.method === "POST")) {
+                if (!env.INGEST)
+                    return json({ error: "kv_not_configured" }, 500, o);
+                const raw = await env.INGEST.get("phone");
+                const stored = raw ? JSON.parse(raw) : null;
+                if (request.method === "GET")
+                    return json(stored, 200, o);
+                let body = null;
+                try {
+                    body = await request.json();
+                }
+                catch { /* 壊れた本文 */ }
+                const next = mergePhone(stored, body, ["奈良市", "生駒市", "木津川市"]);
+                if (!next)
+                    return json({ error: "bad_data" }, 400, o);
+                await env.INGEST.put("phone", JSON.stringify(next), { expirationTtl: 86400 });
+                return json({ ok: true, slots: next.slots.length }, 200, o);
             }
             return json({ error: "not_found" }, 404, o);
         }

@@ -120,7 +120,7 @@ test("validateImport: 形の合わないものは捨てる。☎(offline)と、�
   assert.equal(L.validateImport({ source: "other", slots: [] }), null);
   assert.equal(L.validateImport(imp([], undefined)), null);                              // 枠も範囲もない
   assert.ok(L.validateImport(imp([], [{ s: "奈良市", d: "2026-11-14" }])));              // 空きなしの日(範囲だけ)は通す
-  assert.equal(L.validateImport(imp(new Array(5001).fill(slotOf("奈良市", "2026-11-14")), undefined)), null);
+  assert.equal(L.validateImport(imp(new Array(10001).fill(slotOf("奈良市", "2026-11-14")), undefined)), null);
 });
 
 test("mergeImport: 取り込んだ日だけを入れ替え、ほかの日・ほかのエリアは残す。今日より前は捨てる", () => {
@@ -145,12 +145,38 @@ test("mergeImport: 以前の形(covers なし)の取り込みは、出てきた�
   assert.deepEqual(st.slots.map((s: { date: string }) => s.date), ["2026-11-16"]);
 });
 
-test("importedSlotsToShow: 自動取得にそのエリアの枠があれば、取り込んだ分は足さない。足す枠には取り込んだ時刻が付く", () => {
-  const st = L.mergeImport(null, L.validateImport(imp([slotOf("奈良市", "2026-11-14"), slotOf("生駒市", "2026-11-14")], [{ s: "奈良市", d: "2026-11-14" }, { s: "生駒市", d: "2026-11-14" }])), "2026-11-12");
-  const add = L.importedSlotsToShow([slotOf("生駒市", "2026-11-20")], st, "2026-11-12");
-  assert.deepEqual(add.map((s: { site: string }) => s.site), ["奈良市"]);
-  assert.equal(add[0].imported, "2026-11-12T05:00:00.000Z");
-  assert.deepEqual(L.importedSlotsToShow([], null, "2026-11-12"), []);
+const T_IMP = "2026-11-12T05:00:00.000Z", OLDER = Date.parse("2026-11-10T00:00:00Z"), NEWER = Date.parse("2026-11-13T00:00:00Z");
+const oneDay = (site: string, date: string, slots: object[], t = T_IMP) => L.mergeImport(null, L.validateImport(imp(slots, [{ s: site, d: date }], t)), "2026-11-12");
+
+test("applyImport: 公開データが古いままなら、取り込んだ日だけ、取り込んだ分に入れ替える(PCが止まっているとき)", () => {
+  const server = [slotOf("奈良市", "2026-11-14", 9), slotOf("奈良市", "2026-11-15", 9), slotOf("生駒市", "2026-11-14", 9)];
+  const st = oneDay("奈良市", "2026-11-14", [slotOf("奈良市", "2026-11-14", 15, 16)]);
+  const r = L.applyImport(server, st, "2026-11-12", OLDER, []);
+  assert.deepEqual(r.map((s: any) => [s.site, s.date, s.start, s.imported]), [
+    ["奈良市", "2026-11-15", 9, undefined], ["生駒市", "2026-11-14", 9, undefined], ["奈良市", "2026-11-14", 15, T_IMP]]);
+  // 取り込んだら空きなしだった日は、古い空きを消す
+  assert.deepEqual(L.applyImport(server, oneDay("奈良市", "2026-11-14", []), "2026-11-12", OLDER, []).map((s: any) => s.site + s.date), ["奈良市2026-11-15", "生駒市2026-11-14"]);
+});
+
+test("applyImport: 公開データのほうが新しければ、公開データを使う。取得できなかった日は、取り込んだ分を使う", () => {
+  const server = [slotOf("奈良市", "2026-11-14", 9)];
+  const st = oneDay("奈良市", "2026-11-14", [slotOf("奈良市", "2026-11-14", 15, 16)]);
+  assert.deepEqual(L.applyImport(server, st, "2026-11-12", NEWER, []), server);
+  assert.equal(L.applyImport(server, st, "2026-11-12", NEWER, [{ s: "奈良市", d: "2026-11-14" }])[0].start, 15);
+  assert.equal(L.applyImport([], st, "2026-11-12", NEWER, [])[0].start, 15);
+  assert.deepEqual(L.applyImport(server, null, "2026-11-12", NEWER, []), server);
+});
+
+test("mergeShared: 自分とほかの人の取り込みを、エリア・日ごとに新しいほうで合わせる", () => {
+  const LATER = "2026-11-12T08:00:00.000Z";
+  const own = oneDay("奈良市", "2026-11-14", [slotOf("奈良市", "2026-11-14", 9)], "2026-11-12T06:00:00.000Z");
+  const shared = L.validateImport({ source: "import", importedAt: LATER, slots: [slotOf("奈良市", "2026-11-14", 11, 12), slotOf("奈良市", "2026-11-15", 11, 12), slotOf("木津川市", "2026-11-20", 11, 12)],
+    at: { "奈良市": LATER, "木津川市": T_IMP }, days: { "奈良市|2026-11-14": T_IMP, "奈良市|2026-11-15": LATER } });
+  const m = L.mergeShared(own, shared, "2026-11-12");
+  assert.deepEqual(m.slots.map((s: any) => [s.site, s.date, s.start]).sort(), [["奈良市", "2026-11-14", 9], ["奈良市", "2026-11-15", 11], ["木津川市", "2026-11-20", 11]]);
+  assert.equal(m.at["奈良市"], LATER);
+  assert.equal(L.mergeShared(null, shared, "2026-11-12").slots.length, 3);
+  assert.equal(L.mergeShared(own, null, "2026-11-12"), own);
 });
 
 test("failedAreas: その日を自分で取り込んであるエリアは、「取得できなかった」から外す", () => {
