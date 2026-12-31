@@ -338,12 +338,20 @@
     if (tb && m.server) patch.server = otherSide(m.server); // タイブレークを先にサーブした側は、次のセットではレシーブから
     return patch;
   }
-  const SHOTS = ['フォア', 'バック', 'フォアボレー', 'バックボレー', 'スマッシュ', 'リターン', 'ドロップ', 'ロブ'];
-  // 選べる種類。リターンは、サーブ側には出さない。パッシングは、決めたときだけ(ミスはフォア・バックで足りる)
-  function shotChoices(how, serving) {
-    const list = SHOTS.filter((s) => s !== 'リターン' || !serving);
-    return how === 'winner' ? [...list, 'パッシング'] : list;
+  // 「元に戻す」のための控え。all = { 試合のid: { at, stack: [{ prev, second }] } }。
+  // at が試合の更新時刻と違えば、ほかの人が先に進めているので、控えは使わない(その人の点を消さないため)
+  const UNDO_STEPS = 20, UNDO_MATCHES = 4; // 端末に残すので、増えすぎないようにする
+  function undoStack(all, m) {
+    const u = all?.[m.id];
+    return u && u.at === m.updated_at && Array.isArray(u.stack) ? u.stack : [];
   }
+  function withUndo(all, id, at, stack) {
+    const rest = Object.entries(all || {}).filter(([k]) => k !== id).slice(-(UNDO_MATCHES - 1));
+    return Object.fromEntries(stack.length ? [...rest, [id, { at, stack: stack.slice(-UNDO_STEPS) }]] : rest);
+  }
+  const SHOTS = ['フォア', 'バック', 'フォアボレー', 'バックボレー', 'スマッシュ'];
+  // 選べる種類を、打つ順に並べる。リターンは、サーブを受ける側だけに、先頭に出す
+  const shotChoices = (serving) => (serving ? SHOTS : ['フォアリターン', 'バックリターン', ...SHOTS]);
   // ポイントの決まり方を、短い言葉にする(選んでいなければ空)
   function pointLabel(p) {
     if (p.how === 'ace') return 'サービスエース';
@@ -373,7 +381,7 @@
     return out;
   }
 
-  const api = { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, RESULTS, MATCH_TYPES, FORMATS, SLOTS, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay, currentServer, livePointPatch, closeSetPatch, shotChoices, pointLabel, pointStats, serveStats };
+  const api = { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, RESULTS, MATCH_TYPES, FORMATS, SLOTS, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay, currentServer, livePointPatch, closeSetPatch, undoStack, withUndo, shotChoices, pointLabel, pointStats, serveStats };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TeamLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

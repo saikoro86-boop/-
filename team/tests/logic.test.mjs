@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-const { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay, currentServer, livePointPatch, closeSetPatch, pointLabel, pointStats, shotChoices, serveStats } = createRequire(import.meta.url)('../web/logic.js');
+const { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay, currentServer, livePointPatch, closeSetPatch, pointLabel, pointStats, shotChoices, serveStats, undoStack, withUndo } = createRequire(import.meta.url)('../web/logic.js');
 
 test('スコアの表記を半角にそろえる', () => {
   assert.equal(normalizeScore('６－４、３ー６  7-5'), '6-4, 3-6 7-5');
@@ -350,12 +350,12 @@ test('ライブスコア: タイブレーク中にセットを終えると、点
   assert.deepEqual(closeSetPatch(live()).sets, [], '0-0 のセットは残さない');
 });
 
-test('ライブスコア: 種類の選択肢。リターンはサーブ側に出さず、パッシングは決めたときだけ', () => {
-  assert.ok(shotChoices('winner', false).includes('リターン'));
-  assert.ok(!shotChoices('winner', true).includes('リターン'));
-  assert.ok(shotChoices('winner', true).includes('パッシング'));
-  assert.ok(!shotChoices('error', false).includes('パッシング'));
-  assert.equal(pointLabel({ how: 'winner', shot: 'ドロップ' }), 'ドロップウィナー');
+test('ライブスコア: 種類の選択肢。リターンは、受ける側だけに先頭で出す。前に付けた、今はない種類も読める', () => {
+  const base = ['フォア', 'バック', 'フォアボレー', 'バックボレー', 'スマッシュ'];
+  assert.deepEqual(shotChoices(true), base);
+  assert.deepEqual(shotChoices(false), ['フォアリターン', 'バックリターン', ...base]);
+  assert.equal(pointLabel({ how: 'error', shot: 'バックリターン' }), 'バックリターンミス');
+  assert.equal(pointLabel({ how: 'winner', shot: 'パッシング' }), 'パッシングウィナー');
 });
 
 test('ライブスコア: 1st・2ndのサーブを記録して、サーブした側ごとに確率を出す', () => {
@@ -367,4 +367,18 @@ test('ライブスコア: 1st・2ndのサーブを記録して、サーブした
   const st = serveStats([{ sv: 'us', w: 'us', n: 1 }, { sv: 'us', w: 'them', n: 1 }, { sv: 'us', w: 'us', n: 2 }, { sv: 'us', w: 'us' }, { sv: 'them', w: 'us', n: 2 }]);
   assert.deepEqual(st.us, { total: 3, first: 2, won1: 1, second: 1, won2: 1 });
   assert.deepEqual(st.them, { total: 1, first: 0, won1: 0, second: 1, won2: 0 });
+});
+
+test('ライブスコア: 元に戻す控えは、ほかの人が進めたら使わず、数を増やしすぎない', () => {
+  const step = (i) => ({ prev: { pts_us: i }, second: false });
+  let all = withUndo({}, 'a', 't1', [step(0), step(1)]);
+  assert.equal(undoStack(all, { id: 'a', updated_at: 't1' }).length, 2);
+  assert.deepEqual(undoStack(all, { id: 'a', updated_at: 't2' }), [], 'ほかの人が進めた');
+  assert.deepEqual(undoStack(null, { id: 'a', updated_at: 't1' }), []);
+  all = withUndo(all, 'a', 't3', Array.from({ length: 30 }, (_, i) => step(i)));
+  assert.equal(all.a.stack.length, 20);
+  assert.equal(all.a.stack.at(-1).prev.pts_us, 29, '新しいほうを残す');
+  for (const id of ['b', 'c', 'd', 'e']) all = withUndo(all, id, 't', [step(0)]);
+  assert.deepEqual(Object.keys(all), ['b', 'c', 'd', 'e']);
+  assert.equal(withUndo(all, 'e', 't', []).e, undefined, '全部戻したら消す');
 });

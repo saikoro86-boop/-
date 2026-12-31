@@ -101,7 +101,7 @@ const SECTIONS = {
     { key: 'match_type', label: '種別', type: 'select', options: ['シングルス', 'ダブルス'], noBlank: true },
     { key: 'player_id', label: '選手', type: 'player', required: true },
     { key: 'partner_id', label: 'ペア(ダブルスのとき)', type: 'player' },
-    { key: 'opponent', label: '対戦相手', type: 'text' },
+    { key: 'opponent', label: '対戦相手(分からなければ空欄。あとで入れられます)', type: 'text' },
     { key: 'opponent_school', label: '対戦校', type: 'text' },
     { key: 'slot', label: '何番手(団体戦のとき)', type: 'select', options: ['S1', 'S2', 'S3', 'D1', 'D2'] },
     { key: 'tournament', label: '大会・試合名', type: 'text' },
@@ -127,7 +127,9 @@ const TABS = [
   ['menu', 'メニュー', 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z'],
 ];
 
-const state = { me: null, players: [], teams: [], filter: 'all', token: 0, quiz: null, shown: null, flash: null, importNote: null, liveUndo: null, liveFault: null };
+// ライブスコアの「元に戻す」の控え。アプリを開き直しても戻れるように、この端末に残す(読めない・書けないときは、開いている間だけ)
+function loadLiveUndo() { try { return JSON.parse(localStorage.getItem('liveUndo')) || {}; } catch { return {}; } }
+const state = { me: null, players: [], teams: [], filter: 'all', token: 0, quiz: null, shown: null, flash: null, importNote: null, liveUndo: loadLiveUndo(), liveFault: null };
 const role = () => state.me?.role;
 const isCoach = () => role() === 'coach';
 const canAdd = (sec) => !!sec && !sec.noAdd && (!sec.add || sec.add.includes(role()));
@@ -763,7 +765,8 @@ function scheduleLiveRefresh() { // 開いている間だけ、5秒ごとに読�
 const liveScoreLine = (m) => [...(m.sets || []).map((s) => `${s.us}-${s.them}`), ...(m.status === 'in_progress' ? [`${m.cur_us}-${m.cur_them}`] : [])].join(', ') || '0-0';
 // ライブスコアの保存は、必ずここを通す。画面を出したあとに、ほかの人が先に進めていたら、上書きせずに読み直す
 let liveBusy = false;
-async function saveLive(m, patch, undoable = true) {
+// undo に控え({ prev, second })を渡すと、その前の状態に戻す
+async function saveLive(m, patch, undo = null) {
   if (liveBusy) return; // 続けて2回押したとき、二重に数えない
   liveBusy = true;
   const at = new Date().toISOString();
@@ -771,7 +774,13 @@ async function saveLive(m, patch, undoable = true) {
     const { data, error } = await sb.from('live_matches').update({ ...patch, updated_at: at }).eq('id', m.id).eq('updated_at', m.updated_at).select('updated_at');
     if (error) state.flash = '保存できませんでした。電波を確かめて、もう一度押してください';
     else if (!data?.length) state.flash = 'ほかの人が先に進めていたので、読み直しました。スコアを確かめてください';
-    else state.liveUndo = undoable ? { id: m.id, at: data[0].updated_at, prev: Object.fromEntries(Object.keys(patch).map((k) => [k, m[k]])) } : null;
+    else {
+      const L = window.TeamLogic, now = data[0].updated_at, stack = L.undoStack(state.liveUndo, m);
+      const next = undo ? stack.slice(0, -1) : [...stack, { prev: Object.fromEntries(Object.keys(patch).map((k) => [k, m[k]])), second: isSecond(m) }];
+      state.liveUndo = L.withUndo(state.liveUndo, m.id, now, next);
+      try { localStorage.setItem('liveUndo', JSON.stringify(state.liveUndo)); } catch { /* 残せなくても、開いている間は戻せる */ }
+      if (undo) state.liveFault = undo.second ? { id: m.id, at: now } : null; // 2ndサーブの点を戻したら、2ndから
+    }
   } finally { liveBusy = false; }
   closeSheet(); await render();
 }
@@ -785,8 +794,8 @@ function chooseLivePoint(m, side) {
   const group = (title, ...btns) => [el('h3', { class: 'shot-h', textContent: title }), el('div', { class: 'shots' }, ...btns)];
   showSheet(`${liveName(m, side)}のポイント`,
     el('button', { class: 'btn ball shot-skip', type: 'button', textContent: '選ばずに点だけ入れる', onclick: save(null) }),
-    ...group(`${liveName(m, side)}のウィナー`, sv !== other ? btn({ how: 'ace' }) : null, ...L.shotChoices('winner', sv === side).map((shot) => btn({ how: 'winner', shot }))),
-    ...group(`${liveName(m, other)}のミス`, sv !== side ? btn({ how: 'df' }) : null, ...L.shotChoices('error', sv === other).map((shot) => btn({ how: 'error', shot }))));
+    ...group(`${liveName(m, side)}のウィナー`, sv !== other ? btn({ how: 'ace' }) : null, ...L.shotChoices(sv === side).map((shot) => btn({ how: 'winner', shot }))),
+    ...group(`${liveName(m, other)}のミス`, sv !== side ? btn({ how: 'df' }) : null, ...L.shotChoices(sv === other).map((shot) => btn({ how: 'error', shot }))));
 }
 function finishLiveMatch(m) {
   // 「このセットを終える」を押さずに試合を終えたときは、今のセットのゲーム数も、最後のセットとして記録に残す
@@ -822,6 +831,13 @@ function liveStats(m) {
   d.addEventListener('toggle', () => (d.open ? liveOpen.add(m.id) : liveOpen.delete(m.id)));
   return d;
 }
+// 押すたびに、1つずつ前に戻る。点のほか、サーブ・セット・試合の終わりも戻せる(名前は、次に戻るものに合わせる)。戻れるものがないときは出さない
+function undoBtn(m) {
+  const last = window.TeamLogic.undoStack(state.liveUndo, m).at(-1);
+  return last ? el('button', { class: 'ghost', type: 'button', textContent: last.prev.points ? '1ポイント前に戻る' : '1つ前に戻る', onclick: () => saveLive(m, last.prev, last) }) : null;
+}
+// 名前・大会などを、あとから直す。点数には触らず、更新時刻も変えないので、付けている途中でも「前に戻る」はそのまま使える
+const editLiveBtn = (m) => el('button', { class: 'ghost', type: 'button', textContent: m.opponent ? '名前などを直す' : '相手の名前を入れる', onclick: () => openSheet(SECTIONS.live, m) });
 function liveCard(m, canEditLive) {
   const L = window.TeamLogic, playing = m.status === 'in_progress', us = liveName(m, 'us'), them = liveName(m, 'them');
   const where = [m.tournament, m.slot, m.opponent_school && `対 ${m.opponent_school}`].filter(Boolean).join(' ・ ');
@@ -840,7 +856,6 @@ function liveCard(m, canEditLive) {
       const tb = el('input', { type: 'checkbox', checked: !!m.tiebreak });
       tb.addEventListener('change', () => saveLive(m, { pts_us: 0, pts_them: 0, tiebreak: tb.checked }));
       const ghost = (textContent, onclick) => el('button', { class: 'ghost', type: 'button', textContent, onclick });
-      const undo = state.liveUndo;
       if (!m.server) card.append(el('p', { class: 'muted', textContent: '最初のサーブはどちらですか?' }), el('div', { class: 'actions' },
         ghost(us, () => saveLive(m, { server: 'us' })), ghost(them, () => saveLive(m, { server: 'them' }))));
       card.append(
@@ -850,18 +865,19 @@ function liveCard(m, canEditLive) {
         el('div', { class: 'actions' },
           el('button', { class: 'btn ball', type: 'button', textContent: 'こちら +1', onclick: () => chooseLivePoint(m, 'us') }),
           el('button', { class: 'btn', type: 'button', textContent: '相手 +1', onclick: () => chooseLivePoint(m, 'them') }),
-          undo?.id === m.id && undo.at === m.updated_at ? ghost('元に戻す', () => saveLive(m, undo.prev, false)) : null),
+          undoBtn(m)),
         el('label', { class: 'check' }, tb, txt('タイブレーク中(点数をそのまま数える)')),
         el('div', { class: 'actions' },
           m.server ? ghost('サーブを入れ替える', () => saveLive(m, { server: m.server === 'us' ? 'them' : 'us' })) : null,
           ghost('このセットを終える', () => saveLive(m, L.closeSetPatch(m))),
-          ghost('試合を終える', () => finishLiveMatch(m))));
+          ghost('試合を終える', () => finishLiveMatch(m)), editLiveBtn(m)));
     }
   }
   const stats = liveStats(m); if (stats) card.append(stats);
   if (!playing && canEditLive) {
     card.append(el('div', { class: 'actions' },
       el('button', { class: 'btn ball', type: 'button', textContent: '試合記録に保存', onclick: () => saveLiveAsMatch(m) }),
+      undoBtn(m), editLiveBtn(m),
       el('button', { class: 'btn danger', type: 'button', textContent: '削除', onclick: async () => {
         if (!confirm('削除しますか?')) return;
         await sb.from('live_matches').delete().eq('id', m.id); render();
