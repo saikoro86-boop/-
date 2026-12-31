@@ -89,7 +89,8 @@ h2.sec a { font: 700 13px var(--font-b); text-decoration: none; letter-spacing: 
 .live .actions { flex-wrap: wrap; }
 .live-stats { margin-top: 12px; font-size: 14px; } .live-stats summary { min-height: 36px; line-height: 36px; font-weight: 700; cursor: pointer; }
 .live-cols, .shots { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.shot-h { margin: 16px 0 8px; font-size: 14px; } .shots .btn { padding: 0 6px; } .shot-skip { width: 100%; margin-top: 12px; }
+.shot-h { margin: 16px 0 8px; font-size: 14px; } .shots .btn { padding: 0 4px; font-size: 14px; }
+@media (min-width: 360px) { .shots { grid-template-columns: repeat(3, 1fr); } } .shot-skip { width: 100%; margin-top: 12px; }
 .card.live.done { opacity: .75; }
 .chip { display: inline-block; padding: 1px 10px; border-radius: 12px; background: var(--chip); color: var(--sub); font-size: 12px; font-weight: 700; margin: 2px 4px 2px 0; }
 .chip.ball { background: var(--ball); color: var(--on-ball); }

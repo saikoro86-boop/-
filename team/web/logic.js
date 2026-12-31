@@ -336,7 +336,12 @@
     if (tb && m.server) patch.server = otherSide(m.server); // タイブレークを先にサーブした側は、次のセットではレシーブから
     return patch;
   }
-  const SHOTS = ['フォア', 'バック', 'フォアボレー', 'バックボレー', 'スマッシュ'];
+  const SHOTS = ['フォア', 'バック', 'フォアボレー', 'バックボレー', 'スマッシュ', 'リターン', 'ドロップ', 'ロブ'];
+  // 選べる種類。リターンは、サーブ側には出さない。パッシングは、決めたときだけ(ミスはフォア・バックで足りる)
+  function shotChoices(how, serving) {
+    const list = SHOTS.filter((s) => s !== 'リターン' || !serving);
+    return how === 'winner' ? [...list, 'パッシング'] : list;
+  }
   // ポイントの決まり方を、短い言葉にする(選んでいなければ空)
   function pointLabel(p) {
     if (p.how === 'ace') return 'サービスエース';
@@ -355,7 +360,7 @@
     return { us: list(count.us), them: list(count.them) };
   }
 
-  const api = { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, RESULTS, MATCH_TYPES, FORMATS, SLOTS, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay, currentServer, livePointPatch, closeSetPatch, SHOTS, pointLabel, pointStats };
+  const api = { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, RESULTS, MATCH_TYPES, FORMATS, SLOTS, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay, currentServer, livePointPatch, closeSetPatch, shotChoices, pointLabel, pointStats };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TeamLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

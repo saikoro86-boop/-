@@ -783,8 +783,8 @@ function chooseLivePoint(m, side) {
   const group = (title, ...btns) => [el('h3', { class: 'shot-h', textContent: title }), el('div', { class: 'shots' }, ...btns)];
   showSheet(`${liveName(m, side)}のポイント`,
     el('button', { class: 'btn ball shot-skip', type: 'button', textContent: '選ばずに点だけ入れる', onclick: save(null) }),
-    ...group(`${liveName(m, side)}のウィナー`, sv !== other ? btn({ how: 'ace' }) : null, ...L.SHOTS.map((shot) => btn({ how: 'winner', shot }))),
-    ...group(`${liveName(m, other)}のミス`, sv !== side ? btn({ how: 'df' }) : null, ...L.SHOTS.map((shot) => btn({ how: 'error', shot }))));
+    ...group(`${liveName(m, side)}のウィナー`, sv !== other ? btn({ how: 'ace' }) : null, ...L.shotChoices('winner', sv === side).map((shot) => btn({ how: 'winner', shot }))),
+    ...group(`${liveName(m, other)}のミス`, sv !== side ? btn({ how: 'df' }) : null, ...L.shotChoices('error', sv === other).map((shot) => btn({ how: 'error', shot }))));
 }
 function finishLiveMatch(m) {
   // 「このセットを終える」を押さずに試合を終えたときは、今のセットのゲーム数も、最後のセットとして記録に残す

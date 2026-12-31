@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-const { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay, currentServer, livePointPatch, closeSetPatch, pointLabel, pointStats } = createRequire(import.meta.url)('../web/logic.js');
+const { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay, currentServer, livePointPatch, closeSetPatch, pointLabel, pointStats, shotChoices } = createRequire(import.meta.url)('../web/logic.js');
 
 test('スコアの表記を半角にそろえる', () => {
   assert.equal(normalizeScore('６－４、３ー６  7-5'), '6-4, 3-6 7-5');
@@ -348,4 +348,12 @@ test('ライブスコア: タイブレーク中にセットを終えると、点
   assert.deepEqual(n.sets, [{ us: 6, them: 4 }]);
   assert.equal(n.server, undefined, 'ふつうの終わり方では、サーブはゲームの終わりにもう交代している');
   assert.deepEqual(closeSetPatch(live()).sets, [], '0-0 のセットは残さない');
+});
+
+test('ライブスコア: 種類の選択肢。リターンはサーブ側に出さず、パッシングは決めたときだけ', () => {
+  assert.ok(shotChoices('winner', false).includes('リターン'));
+  assert.ok(!shotChoices('winner', true).includes('リターン'));
+  assert.ok(shotChoices('winner', true).includes('パッシング'));
+  assert.ok(!shotChoices('error', false).includes('パッシング'));
+  assert.equal(pointLabel({ how: 'winner', shot: 'ドロップ' }), 'ドロップウィナー');
 });
