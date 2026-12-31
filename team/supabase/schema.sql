@@ -407,13 +407,17 @@ create table if not exists public.result_sources (
   unique (tournament, url)
 );
 alter table public.result_sources enable row level security;
+drop policy if exists result_sources_read on public.result_sources;
 create policy result_sources_read on public.result_sources for select to authenticated using (true);
+drop policy if exists result_sources_write on public.result_sources;
 create policy result_sources_write on public.result_sources for all to authenticated using (public.is_coach()) with check (public.is_coach());
 grant select on public.result_sources to authenticated;
 grant insert, update, delete on public.result_sources to authenticated;
 grant all on public.result_sources to service_role;
 insert into storage.buckets (id, name, public) values ('results','results',false) on conflict (id) do nothing;
+drop policy if exists results_read on storage.objects;
 create policy results_read on storage.objects for select to authenticated using (bucket_id = 'results' and public.is_coach());
+drop policy if exists results_delete on storage.objects;
 create policy results_delete on storage.objects for delete to authenticated using (bucket_id = 'results' and public.is_coach());
 
 -- 動画: 撮影日(練習動画の日付)
@@ -489,3 +493,17 @@ drop policy if exists live_matches_write on live_matches;
 create policy live_matches_write on live_matches for all to authenticated using (is_coach() or is_recorder()) with check (is_coach() or is_recorder());
 -- このテーブルは、schema.sql を最初から流す前提の下の一括 grant より後に作ったので、ここでも明示しておく(無くても動くが、保険)
 grant select, insert, update, delete on public.live_matches to authenticated;
+
+-- ライブスコアの設定。いつも1行だけ(id = 1)。行がなければ、画面は最初の状態(logic.js の SHOTS)を使う
+create table if not exists live_settings (
+  id smallint primary key default 1 check (id = 1),
+  shots text[] not null check (cardinality(shots) between 1 and 20) -- 選べるショットの種類。並びも、この順
+);
+alter table live_settings enable row level security;
+drop policy if exists live_settings_read on live_settings;
+create policy live_settings_read on live_settings for select to authenticated using (true);
+drop policy if exists live_settings_insert on live_settings;
+create policy live_settings_insert on live_settings for insert to authenticated with check (is_coach());
+drop policy if exists live_settings_update on live_settings;
+create policy live_settings_update on live_settings for update to authenticated using (is_coach()) with check (is_coach());
+grant select, insert, update on public.live_settings to authenticated;

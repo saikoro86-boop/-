@@ -163,6 +163,14 @@ t('範囲外の点数は入らない', !(await as('a1', `insert into tests (take
 t('選手は結果を書き換えられない', (await as('a1', `update tests set score=100`)).n === 0);
 t('結果は全員が見られる', (await as('b1', `select * from tests`)).rows.length === 1);
 
+// --- ライブスコアの設定 ---
+const saveShots = (who, shots) => as(who, `insert into live_settings (id, shots) values (1, $1) on conflict (id) do update set shots = excluded.shots`, [shots]);
+t('選手・記録係は、ショットの種類を作れない', !(await saveShots('a1', ['x'])).ok && !(await saveShots('rec', ['x'])).ok);
+t('コーチは、ショットの種類を作れる・変えられる', (await saveShots('coach', ['フォア'])).ok && (await saveShots('coach', ['フォア', 'ロブ'])).ok);
+t('選手・記録係は、ショットの種類を変えられない', (await as('a1', `update live_settings set shots='{x}'`)).n === 0 && (await as('rec', `update live_settings set shots='{x}'`)).n === 0);
+t('ショットの種類は、全員が読める', (await as('a1', `select shots from live_settings`)).rows[0]?.shots.join() === 'フォア,ロブ' && (await as('rec', `select shots from live_settings`)).rows.length === 1);
+t('ショットの種類を、空にはできない・2行目は作れない', !(await saveShots('coach', [])).ok && !(await as('coach', `insert into live_settings (id, shots) values (2, '{x}')`)).ok);
+
 // --- 保存場所 ---
 await sup(`insert into storage.objects (bucket_id, name, owner) values ('uploads', '${ids.a1}/a.png', '${ids.a1}')`);
 t('自分のフォルダにだけアップロードできる', (await as('a1', `insert into storage.objects (bucket_id, name) values ('uploads', '${ids.a1}/b.png')`)).ok);
