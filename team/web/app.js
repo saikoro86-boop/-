@@ -27,7 +27,7 @@ const SECTIONS = {
       { key: 'rank_label', label: 'ランク(例: S, A, B)', type: 'text', coachOnly: true },
       { key: 'rank_order', label: 'ランク順(小さいほど上位)', type: 'number', coachOnly: true }] : []),
     { key: 'team_id', label: 'チーム', type: 'team', coachOnly: true },
-    { key: 'role', label: '役割(記録係にするとミーティングを書ける)', type: 'select', options: ['player', 'recorder'], names: ['選手', '記録係'], coachOnly: true, noBlank: true }] },
+    { key: 'role', label: '役割(記録係にするとライブスコアを付けられる)', type: 'select', options: ['player', 'recorder'], names: ['選手', '記録係'], coachOnly: true, noBlank: true }] },
   matches: { label: '試合記録', table: 'matches', title: 'opponent', order: ['played_on', false], add: ['coach'], fab: '＋ 試合を記録', fields: [
     { key: 'played_on', label: '日付', type: 'date', required: true },
     { key: 'match_type', label: '種別', type: 'select', options: ['シングルス', 'ダブルス'], noBlank: true },
@@ -118,7 +118,9 @@ const SECTIONS = {
     { key: 'diagram', label: 'イラスト(ライン判定の問題のとき)', type: 'select', noBlank: true, options: ['', 'in_line', 'in_edge', 'out_edge', 'out_gap'], names: ['なし', 'ライン上(真ん中)', 'ラインぎわ(かかっている)', 'ラインの少し外', 'ラインから離れている'] },
     { key: 'explanation', label: '解説', type: 'textarea' }] },
 };
-const MENU = ['live', 'training', 'announcements', 'events', 'news', 'videos', 'notes', 'goals', 'meetings', 'tests', 'account'];
+// ミーティングは、使っていないので隠している(2026-12-31)。true にすると、メニューとホームに戻る。記録の表は残してある
+const MEETINGS_ENABLED = false;
+const MENU = ['live', 'training', 'announcements', 'events', 'news', 'videos', 'notes', 'goals', ...(MEETINGS_ENABLED ? ['meetings'] : []), 'tests', 'account'];
 const TABS = [
   ['home', 'ホーム', 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10'],
   ['matches', '試合', 'M12 3a9 9 0 100 18 9 9 0 000-18zM4 8c4 1 6 4 6 8M20 16c-4-1-6-4-6-8'],
@@ -1077,7 +1079,7 @@ function coachChecks(nt, at, events, notes, goals, matches) {
 // ---------- 各画面 ----------
 async function viewHome(main) {
   const none = Promise.resolve({ data: [] });
-  const [m, e, mt, n, nt, at, vd, nts, gls] = await Promise.all([q('matches', 'played_on', false), q('events', 'starts_on', true), q('meetings', 'held_on', false), q('news', 'created_at', false),
+  const [m, e, mt, n, nt, at, vd, nts, gls] = await Promise.all([q('matches', 'played_on', false), q('events', 'starts_on', true), MEETINGS_ENABLED ? q('meetings', 'held_on', false) : none, q('news', 'created_at', false),
     loadNotices(), sb.from('attendance').select('*'), q('videos', 'created_at', false),
     isCoach() ? q('notes', 'created_at', false) : none, isCoach() ? q('goals', 'month', false) : none]);
   const matches = m.data || [], today = todayJst();
@@ -1402,6 +1404,7 @@ async function loadRefs() {
 }
 
 async function render() {
+  if (!MEETINGS_ENABLED && location.hash === '#meetings') { location.replace('#home'); return; } // 前に開いた住所からも、入れないようにする
   const key = location.hash.slice(1) || 'home', token = ++state.token;
   // 別の画面に移るときは、新しい内容が届くまで、前の画面の中身を残さない(同じ画面の更新では、ちらつかせない)
   if (state.shown !== key) $('main').replaceChildren(el('p', { class: 'muted', textContent: '読み込み中…' }));
