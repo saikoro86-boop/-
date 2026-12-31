@@ -97,7 +97,7 @@
    *   at: エリア → 最後に取り込んだ時刻 / days: 「エリア|日付」→ 取り込んだ時刻(保存用)
    */
   function validateImport(x) {
-    if (!x || x.source !== "import" || !Array.isArray(x.slots) || x.slots.length > 5000) return null;
+    if (!x || x.source !== "import" || !Array.isArray(x.slots) || x.slots.length > 10000) return null;
     const str = (v, n) => typeof v === "string" && v.length > 0 && v.length <= n;
     const slots = [];
     for (const s of x.slots) {
@@ -136,13 +136,43 @@
     return { source: "import", importedAt: incoming.importedAt, slots, covers: [], at, days };
   }
   /**
-   * 画面に足す、取り込んだ枠。自動取得のデータにそのエリアの枠があるときは、足さない(自動取得が戻ったら、そちらを使う)。
-   * 足す枠には imported(取り込んだ時刻)を付ける
+   * このスマホの取り込み(own)に、ほかの人がスマホで取り込んだ分(shared)を重ねる。エリア・日ごとに、新しいほうを使う。
+   * 日の記録(days)があるエリアは日ごと、ないエリア(木津川市)はエリアごとに比べる
    */
-  function importedSlotsToShow(serverSlots, imp, today) {
-    if (!imp) return [];
+  function mergeShared(own, shared, today) {
+    if (!shared) return own;
+    const daySites = new Set(Object.keys(shared.days).map((k) => k.split("|")[0]));
+    const covers = [
+      ...Object.entries(shared.days).map(([k, t]) => { const [s, d] = k.split("|"); return { s, d, t, mine: own && own.days[k] }; }),
+      ...Object.entries(shared.at).filter(([s]) => !daySites.has(s)).map(([s, t]) => ({ s, t, mine: own && own.at[s] })),
+    ].filter((c) => !c.mine || c.t > c.mine).sort((a, b) => (a.t < b.t ? -1 : 1));
+    let out = own;
+    for (const { s, d, t } of covers) {
+      const before = out && out.at[s];
+      const slots = shared.slots.filter((x) => x.site === s && (!d || x.date === d));
+      out = mergeImport(out, { importedAt: t, slots, covers: [d ? { s, d } : { s }] }, today);
+      if (before && before > t) out.at[s] = before;
+    }
+    return out;
+  }
+  /**
+   * 公開データの枠に、取り込んだ枠を合わせる。取り込んだ日が、公開データより新しいか、公開データで取得できていなければ、
+   * その日は取り込んだ分に入れ替える(PCが止まって公開データが古いままでも、取り込んだ分が画面に出るように)。
+   * 取り込んだ枠には imported(取り込んだ時刻)を付ける
+   */
+  function applyImport(serverSlots, imp, today, updatedAt, failures) {
+    if (!imp) return serverSlots;
     const has = new Set(serverSlots.map((s) => s.site));
-    return imp.slots.filter((s) => s.date >= today && !has.has(s.site)).map((s) => ({ ...s, imported: (imp.at && imp.at[s.site]) || imp.importedAt }));
+    const failed = (site, date) => !has.has(site) || (failures || []).some((f) => f.s === site && (!f.d || f.d === date));
+    const useImport = (site, date) => {
+      const t = imp.days[site + "|" + date];
+      if (t) return Date.parse(t) > updatedAt || failed(site, date);
+      return !has.has(site); // どの日を取り込んだか分からないエリアは、公開データに枠が無いときだけ使う
+    };
+    return [
+      ...serverSlots.filter((s) => !useImport(s.site, s.date)),
+      ...imp.slots.filter((s) => s.date >= today && useImport(s.site, s.date)).map((s) => ({ ...s, imported: imp.days[s.site + "|" + s.date] || imp.at[s.site] || imp.importedAt })),
+    ];
   }
   /** 取り込みの範囲を、人が読む形に("奈良市 11/14" / "木津川市") */
   function importLabel(covers) {
@@ -204,5 +234,5 @@
     ].map(fold).join("\r\n");
   }
 
-  return { WD, weekday, dateLabel, nowJst, visibleDates, hm, fmtT, expandV2, mergeCourtSpans, mergeFacilitySpans, failedAreas, validateImport, mergeImport, importedSlotsToShow, importLabel, haversineKm, shareText, calStamp, googleCalUrl, icsText };
+  return { WD, weekday, dateLabel, nowJst, visibleDates, hm, fmtT, expandV2, mergeCourtSpans, mergeFacilitySpans, failedAreas, validateImport, mergeImport, mergeShared, applyImport, importLabel, haversineKm, shareText, calStamp, googleCalUrl, icsText };
 });

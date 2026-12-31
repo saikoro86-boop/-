@@ -201,7 +201,7 @@
 <script>
 const $ = (id) => document.getElementById(id);
 // 画面に触らない処理(日付・時間・距離・枠のまとめ・カレンダーの文)は app-logic.js
-const { WD, weekday, dateLabel, nowJst, visibleDates, hm, fmtT, expandV2, mergeCourtSpans, mergeFacilitySpans, failedAreas, validateImport, mergeImport, importedSlotsToShow, importLabel, haversineKm, shareText, calStamp, googleCalUrl, icsText } = AppLogic;
+const { WD, weekday, dateLabel, nowJst, visibleDates, hm, fmtT, expandV2, mergeCourtSpans, mergeFacilitySpans, failedAreas, validateImport, mergeImport, mergeShared, applyImport, importLabel, haversineKm, shareText, calStamp, googleCalUrl, icsText } = AppLogic;
 const ZONES = { "all":["終日",0,24], "am":["〜12時",0,12], "pm":["12〜17時",12,17], "ev":["17時〜",17,24] };
 const st = { date:null, city:"all", zone:"all", favOnly:false };
 // ---- お気に入り・非表示(このスマホだけに保存。ほかの人とは共有しない) ----
@@ -354,7 +354,8 @@ function hideButton(site, facility) {
 }
 let data = { slots:[], sites:[], links:[], errors:[] };
 let justImported = null; // 取り込んだ直後に出すお知らせの文
-let imported = null; // ユーザーが自分のブラウザで取り込んだ空き(この端末だけに保存)
+let imported = null; // スマホで取り込んだ空き(この端末に保存した分 + ほかの人が取り込んだ分)
+let shared = null; // ほかの人がスマホで取り込んだ分(中継役から読む。この端末には保存しない)
 const IMPORT_KEY = "courtImport";
 const STALE_MS = 24 * 3600e3;
 
@@ -366,6 +367,7 @@ function loadImport() {
     try {
       const inc = validateImport(JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g,"+").replace(/_/g,"/"))))));
       if (inc) {
+        shareImport(inc);
         const merged = mergeImport(read(), inc, nowJst().today);
         localStorage.setItem(IMPORT_KEY, JSON.stringify(merged));
         const covers = inc.covers.length ? inc.covers : [...new Set(inc.slots.map(x => x.site))].map(x => ({ s: x }));
@@ -903,7 +905,7 @@ function renderInner() {
       const stale = Date.now() - t.getTime() > STALE_MS;
       const n = document.createElement("div");
       n.className = "city";
-      n.textContent = `この端末で取り込み済み: ${t.getMonth()+1}/${t.getDate()} ${String(t.getHours()).padStart(2,"0")}:${String(t.getMinutes()).padStart(2,"0")}` + (stale ? "(古い可能性があります)" : "");
+      n.textContent = `スマホで取り込み済み: ${t.getMonth()+1}/${t.getDate()} ${String(t.getHours()).padStart(2,"0")}:${String(t.getMinutes()).padStart(2,"0")}` + (stale ? "(古い可能性があります)" : "");
       card.appendChild(n);
     }
     list.appendChild(card);
@@ -995,6 +997,31 @@ async function fetchData() {
   return d;
 }
 
+// 公開データに、取り込んだ分(自分 + ほかの人)を合わせる
+function applyImported() {
+  imported = mergeShared(loadImport(), shared, nowJst().today);
+  data.slots = applyImport(data._server, imported, nowJst().today, Date.parse(data.updatedAt), data.failures);
+  for (const s of data.slots) if (s.imported && !data.sites.includes(s.site)) data.sites.push(s.site);
+}
+// 取り込んだ分を、ほかの2人にも見えるように中継役へ送る。送れなくても、このスマホでの表示は変わらない
+// (本文は text/plain で送る。余計な事前確認の通信を増やさないため)
+function shareImport(inc) {
+  configReady.then(() => refreshUrl && fetch(refreshUrl + "/phone", { method: "POST", body: JSON.stringify({ slots: inc.slots, covers: inc.covers }) })).catch(() => {});
+}
+// ほかの人が取り込んだ分を読む。変わったときだけ描き直す
+async function loadShared() {
+  await configReady;
+  if (!refreshUrl) return;
+  try {
+    const r = await fetch(refreshUrl + "/phone", { cache: "no-store", signal: timeoutSignal(LOAD_TIMEOUT_MS) });
+    const next = r.ok ? validateImport(await r.json()) : null;
+    if (!next || JSON.stringify(next) === JSON.stringify(shared)) return;
+    shared = next;
+    applyImported();
+    render();
+  } catch {}
+}
+
 let loadSeq = 0;
 function load(silent) {
   if (!silent) showBanner("info", '<span class="spin"></span>読み込み中…');
@@ -1009,13 +1036,9 @@ function load(silent) {
     if (silent && !changed) return false; // 新しいデータがまだ → そのまま待つ
     data = d;
     data.links = data.links || [];
-    imported = loadImport();
-    if (imported) {
-      // 自動取得のデータにそのエリアの枠があれば、そちらを使う(取り込んだ分は足さない)
-      const add = importedSlotsToShow(data.slots, imported, nowJst().today);
-      data.slots = data.slots.concat(add);
-      for (const s of add) if (!data.sites.includes(s.site)) data.sites.push(s.site);
-    }
+    data._server = data.slots;
+    applyImported();
+    loadShared();
     lastUpdatedAt = updatedAt;
     render();
     applyStatus(updatedAt);
@@ -1051,7 +1074,7 @@ $("btnReload").onclick = async () => {
 let refreshUrl = null;
 const storeGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const storeSet = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch {} };
-fetch("refresh-config.json", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(c => {
+const configReady = fetch("refresh-config.json", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(c => {
   if (c && typeof c.url === "string" && /^https:\/\//.test(c.url)) { refreshUrl = c.url.replace(/\/+$/, ""); $("btnRefresh").hidden = false; }
 }).catch(() => {});
 

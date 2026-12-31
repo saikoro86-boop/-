@@ -120,16 +120,42 @@ export async function safeEqual(a: string, b: string): Promise<boolean> {
   return diff === 0;
 }
 
+/** スマホで取り込んだ空きの保存の形(画面の app-logic.js の validateImport が、そのまま読める形) */
+export interface PhoneData {
+  source: "import"; importedAt: string;
+  slots: { date: string; site: string; facility: string; court: string; start: number; end: number; offline?: true }[];
+  at: Record<string, string>;   // エリア → 最後に取り込んだ時刻
+  days: Record<string, string>; // 「エリア|日付」→ 取り込んだ時刻
+}
+const PHONE_KEEP_MS = 24 * 3600e3;
+const PHONE_MAX = 10000;
+
 /**
- * 自宅PCの取り込みデータが、まだ新しいか(この時間以内か)。
- * 新しければそちらを優先し、古ければ(PCが止まっている間だけ)スマホの取り込みに切り替える。
- * src/courts/ingest.ts の mergeIngest の maxAgeH(既定6時間)と合わせてある
+ * スマホから届いた取り込みを、保存してある分に重ねる。届いた範囲(covers)だけを入れ替え、ほかのエリア・日は残す。
+ * 24時間より前に取り込んだ分は捨てる。時刻は、送ってきた側ではなく、受け取った時刻にする。使えない中身なら null
  */
-export function isFreshIngest(updatedAt: string, nowMs: number, maxAgeH = 6): boolean {
-  const t = Date.parse(updatedAt);
-  if (isNaN(t)) return false;
-  const ageH = (nowMs - t) / 3600e3;
-  return ageH >= 0 && ageH <= maxAgeH;
+export function mergePhone(stored: PhoneData | null, body: unknown, allowedSites: string[], nowMs = Date.now()): PhoneData | null {
+  const b = body as { slots?: unknown; covers?: unknown } | null;
+  if (!b || typeof b !== "object" || !Array.isArray(b.covers) || !b.covers.length || b.covers.length > 40) return null;
+  const covers: { s: string; d?: string }[] = [];
+  for (const c of b.covers as { s?: unknown; d?: unknown }[]) {
+    if (!c || typeof c.s !== "string" || !allowedSites.includes(c.s)) return null;
+    if (c.d !== undefined && !(typeof c.d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(c.d))) return null;
+    covers.push(c.d ? { s: c.s, d: c.d as string } : { s: c.s });
+  }
+  const covered = (site: string, date: string) => covers.some((c) => c.s === site && (!c.d || c.d === date));
+  const valid = validateIngest({ sites: covers.map((c) => c.s), slots: b.slots }, allowedSites, PHONE_MAX);
+  if (!valid) return null;
+
+  const now = new Date(nowMs).toISOString();
+  const fresh = (t: string | undefined) => !!t && nowMs - Date.parse(t) < PHONE_KEEP_MS;
+  const old = stored ?? { slots: [], at: {}, days: {} };
+  const at: Record<string, string> = Object.fromEntries(Object.entries(old.at).filter(([, t]) => fresh(t)));
+  const days: Record<string, string> = Object.fromEntries(Object.entries(old.days).filter(([k, t]) => fresh(t) && !covered(k.split("|")[0], k.split("|")[1])));
+  const kept = old.slots.filter((s) => !covered(s.site, s.date) && (days[`${s.site}|${s.date}`] || (at[s.site] && !Object.keys(old.days).some((k) => k.startsWith(s.site + "|")))));
+  for (const c of covers) { at[c.s] = now; if (c.d) days[`${c.s}|${c.d}`] = now; }
+  const slots = [...kept, ...valid.slots.filter((s) => covered(s.site, s.date))];
+  return slots.length > PHONE_MAX ? null : { source: "import", importedAt: now, slots, at, days };
 }
 
 export const ghHeaders = (token: string) => ({

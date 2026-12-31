@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { decideRefresh, isAllowedOrigin, isFreshIngest, safeEqual, type Env } from "../worker/src/logic";
+import { decideRefresh, isAllowedOrigin, safeEqual, type Env } from "../worker/src/logic";
 import worker from "../worker/src/index";
 
 const NOW = Date.parse("2026-11-06T12:00:00Z");
@@ -172,7 +172,7 @@ test("貼り付け用の worker.js: 単体で動き、default の fetch と sche
 });
 
 // ---- 自宅PCからの取り込み(/ingest・/ingest-data)。KV は偽物に差し替える ----
-import { validateIngest } from "../worker/src/logic";
+import { mergePhone, validateIngest, type PhoneData } from "../worker/src/logic";
 
 function fakeKV() {
   const m = new Map<string, string>();
@@ -231,37 +231,38 @@ test("/ingest-data: まだ何も無ければ null。ブラウザ用の Origin �
   assert.equal(await g.json(), null);
 });
 
-test("isFreshIngest: 6時間以内は新しい、それより前・時刻が壊れていれば古い扱い", () => {
-  assert.ok(isFreshIngest("2026-11-06T06:00:01Z", NOW));
-  assert.ok(!isFreshIngest("2026-11-06T05:59:59Z", NOW));
-  assert.ok(!isFreshIngest("not-a-date", NOW));
-  assert.ok(!isFreshIngest("2026-11-07T00:00:00Z", NOW)); // 未来はおかしいので古い扱い
+const PHONE_ENV = () => { const kv = fakeKV(); return { kv, e: { ...env, INGEST: kv } as typeof env }; };
+const phoneReq = (method: string, body?: unknown, origin = env.ALLOWED_ORIGIN) =>
+  new Request("https://w.example/phone", { method, headers: { origin }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+const phoneSlot = (site: string, date: string, start = 9) => ({ date, site, facility: "F", court: "A", start, end: start + 1 });
+
+test("/phone: 日を変えて何度取り込んでも、エリア・日ごとにたまる。同じ日は入れ替わる", async () => {
+  const { e } = PHONE_ENV();
+  await worker.fetch(phoneReq("POST", { slots: [phoneSlot("奈良市", "2026-11-20")], covers: [{ s: "奈良市", d: "2026-11-20" }] }), e);
+  await worker.fetch(phoneReq("POST", { slots: [phoneSlot("奈良市", "2026-11-21")], covers: [{ s: "奈良市", d: "2026-11-21" }] }), e);
+  await worker.fetch(phoneReq("POST", { slots: [phoneSlot("木津川市", "2026-11-22")], covers: [{ s: "木津川市" }] }), e);
+  await worker.fetch(phoneReq("POST", { slots: [phoneSlot("奈良市", "2026-11-20", 13)], covers: [{ s: "奈良市", d: "2026-11-20" }] }), e);
+  const j = (await (await worker.fetch(phoneReq("GET"), e)).json()) as PhoneData;
+  assert.deepEqual(j.slots.map((s) => [s.site, s.date, s.start]).sort(), [["奈良市", "2026-11-20", 13], ["奈良市", "2026-11-21", 9], ["木津川市", "2026-11-22", 9]]);
+  assert.deepEqual(Object.keys(j.days).sort(), ["奈良市|2026-11-20", "奈良市|2026-11-21"]);
 });
 
-const phoneReq = (body: unknown) => new Request("https://w.example/ingest-phone", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-
-test("/ingest-phone: 合言葉なしで受け付け、KVの別の場所(kashikan-phone)に保存する", async () => {
-  const kv = fakeKV();
-  const r = await worker.fetch(phoneReq({ sites: ["奈良市"], slots: [{ date: "2026-11-20", site: "奈良市", facility: "F", court: "A", start: 9, end: 12 }], status: [], contacts: {}, courtCodes: {}, facilityUrls: {} }), { ...env, INGEST: kv } as typeof env);
-  assert.equal(r.status, 200);
-  assert.ok(kv._m.has("kashikan-phone"));
-  assert.ok(!kv._m.has("kashikan")); // 自宅PCの分とは混ざらない
+test("/phone: ビルドが読む /ingest-data には混ざらない。ほかのサイトからは使えない", async () => {
+  const { e, kv } = PHONE_ENV();
+  await worker.fetch(phoneReq("POST", { slots: [phoneSlot("奈良市", "2026-11-20")], covers: [{ s: "奈良市", d: "2026-11-20" }] }), e);
+  assert.equal(await (await worker.fetch(new Request("https://w.example/ingest-data"), e)).json(), null);
+  assert.equal((await worker.fetch(phoneReq("GET", undefined, "https://evil.example"), e)).status, 403);
+  const before = kv._m.get("phone");
+  assert.equal((await worker.fetch(phoneReq("POST", { slots: [], covers: [{ s: "橿原市" }] }), e)).status, 400);
+  assert.equal((await worker.fetch(phoneReq("POST", { slots: [] }), e)).status, 400);
+  assert.equal(kv._m.get("phone"), before);
 });
 
-test("/ingest-data: 自宅PCの分が新しければ優先し、古ければスマホの分に切り替える", async () => {
-  const kv = fakeKV();
-  // 自宅PC分(新しい)を保存
-  await worker.fetch(ingestReq(ingestBody({})), { ...env, INGEST: kv } as typeof env);
-  // スマホ分も保存
-  await worker.fetch(phoneReq({ sites: ["奈良市"], slots: [{ date: "2026-12-01", site: "奈良市", facility: "G", court: "B", start: 10, end: 11 }], status: [], contacts: {}, courtCodes: {}, facilityUrls: {} }), { ...env, INGEST: kv } as typeof env);
-  // 自宅PC分が新しいので、そちらが返る
-  const g1 = await worker.fetch(new Request("https://w.example/ingest-data"), { ...env, INGEST: kv } as typeof env);
-  const d1 = (await g1.json()) as { slots: { facility: string }[] };
-  assert.equal(d1.slots[0].facility, "F");
-  // 自宅PC分を古いものに差し替える(7時間前)
-  const old = { ...JSON.parse(kv._m.get("kashikan")!), updatedAt: new Date(Date.now() - 7 * 3600e3).toISOString() };
-  kv._m.set("kashikan", JSON.stringify(old));
-  const g2 = await worker.fetch(new Request("https://w.example/ingest-data"), { ...env, INGEST: kv } as typeof env);
-  const d2 = (await g2.json()) as { slots: { facility: string }[] };
-  assert.equal(d2.slots[0].facility, "G"); // スマホ分に切り替わっている
+test("mergePhone: 24時間より前に取り込んだ分は捨てる。空きなしの日も、取り込んだ日として残す", () => {
+  const T = Date.parse("2026-11-19T00:00:00Z"), S = ["奈良市", "木津川市"];
+  let p = mergePhone(null, { slots: [phoneSlot("奈良市", "2026-11-20")], covers: [{ s: "奈良市", d: "2026-11-20" }] }, S, T);
+  p = mergePhone(p, { slots: [phoneSlot("木津川市", "2026-11-22")], covers: [{ s: "木津川市" }] }, S, T + 20 * 3600e3);
+  p = mergePhone(p, { slots: [], covers: [{ s: "奈良市", d: "2026-11-21" }] }, S, T + 25 * 3600e3)!;
+  assert.deepEqual(p.slots.map((s) => s.site), ["木津川市"]);
+  assert.deepEqual(Object.keys(p.days), ["奈良市|2026-11-21"]);
 });
