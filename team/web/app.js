@@ -69,7 +69,7 @@ const SECTIONS = {
     { key: 'recorded_on', label: '撮影日', type: 'date' },
     { key: 'tags', label: 'タグ(例: サーブ, 長瀬, 試合)', type: 'text' },
     { key: 'memo', label: 'ポイント', type: 'textarea' }] },
-  notes: { label: 'テニスノート', table: 'notes', title: 'title', order: ['noted_on', false], private: true, icon: '📝', hint: '自分とコーチだけ', fab: '＋ ノートを書く', fields: [
+  notes: { label: 'テニスノート', table: 'notes', title: 'title', order: ['noted_on', false], private: true, icon: '📝', hint: 'ノートと月の目標(自分とコーチだけ)', fab: '＋ ノートを書く', fields: [
     { key: 'noted_on', label: '日付', type: 'date' },
     { key: 'title', label: 'タイトル', type: 'text', required: true },
     { key: 'body', label: '内容', type: 'textarea' },
@@ -122,7 +122,8 @@ const SECTIONS = {
 // ミーティングは、使っていないので隠している(2026-12-31)。true にすると、メニューとホームに戻る。記録の表は残してある
 const MEETINGS_ENABLED = false;
 const HIDDEN = [...(MEETINGS_ENABLED ? [] : ['meetings']), ...(FITNESS_ENABLED ? [] : ['fitness'])]; // 前に開いた住所からも、入れないようにする画面
-const MENU = ['live', 'training', 'events', 'news', 'videos', 'notes', 'goals', ...(MEETINGS_ENABLED ? ['meetings'] : []), 'tests', 'account'];
+const IN_MENU = ['announcements', 'goals']; // メニューには出さず、「予定・お知らせ」「テニスノート」の中で切り替える画面
+const MENU = ['live', 'training', 'events', 'news', 'videos', 'notes', ...(MEETINGS_ENABLED ? ['meetings'] : []), 'tests', 'account'];
 const TABS = [
   ['home', 'ホーム', 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10'],
   ['matches', '試合', 'M12 3a9 9 0 100 18 9 9 0 000-18zM4 8c4 1 6 4 6 8M20 16c-4-1-6-4-6-8'],
@@ -553,7 +554,9 @@ function matchCard(m, sec, inTournament, live) {
   const pendingBox = m.pending ? el('div', { class: 'pending-box' }, chip('確認待ち(自動取り込み)', 'new'),
     m.source_url ? el('a', { href: safeUrl(m.source_url) || '#', target: '_blank', rel: 'noopener', textContent: '元のPDFを見る' }) : null,
     el('div', { class: 'actions' },
-      el('button', { class: 'btn ball', type: 'button', textContent: '✓ 承認(全員に表示)', onclick: async () => { await sb.from('matches').update({ pending: false }).eq('id', m.id); render(); } }),
+      // 相手がまだ入っていないものは、そのまま承認できないようにする(仮の記録が、試合として全員に見えてしまうため)
+      window.TeamLogic.needsOpponent(m) ? el('button', { class: 'btn ball', type: 'button', textContent: '相手と結果を入れる', onclick: () => openSheet(SECTIONS.matches, m) })
+        : el('button', { class: 'btn ball', type: 'button', textContent: '✓ 承認(全員に表示)', onclick: async () => { await sb.from('matches').update({ pending: false }).eq('id', m.id); render(); } }),
       el('button', { class: 'btn danger', type: 'button', textContent: '違う(削除)', onclick: async () => {
         if (!confirm('削除しますか?')) return;
         await sb.from('matches').delete().eq('id', m.id); render();
@@ -562,7 +565,7 @@ function matchCard(m, sec, inTournament, live) {
     el('span', { class: 'badge', textContent: m.result === '引分' ? '△' : m.result || '–' }),
     el('div', { class: 'match-body' },
       where ? el('div', { class: 'muted', textContent: where }) : null,
-      el('h3', { textContent: [p && (partner ? `${p.name}・${partner.name}` : p.name), 'vs ' + m.opponent + (m.opponent_school ? `(${m.opponent_school})` : '')].filter(Boolean).join(' ') }), // 自分たちの選手を vs の左に
+      el('h3', { textContent: [p && (partner ? `${p.name}・${partner.name}` : p.name), window.TeamLogic.opponentText(m)].filter(Boolean).join(' ') }), // 自分たちの選手を vs の左に
       m.score || liveScore ? el('div', { class: 'score', textContent: m.score || liveScore }) : null,
       tags.length ? el('div', {}, tags.map((t) => chip(t))) : null,
       m.memo ? el('p', { class: 'pre muted', textContent: m.memo }) : null,
@@ -1229,9 +1232,10 @@ function viewMenu(main) {
     el('a', { class: 'tile t' + (i % 7), href: '#' + k }, el('i', { textContent: SECTIONS[k].icon }), txt(SECTIONS[k].menu || SECTIONS[k].label), el('small', { textContent: SECTIONS[k].menuHint || SECTIONS[k].hint })))));
 }
 
-// 予定とお知らせは、メニューでは1つ。画面の上で切り替える
-const eventsOrNotices = (key, unread) => el('div', { class: 'seg' }, [['events', '予定'], ['announcements', 'お知らせ' + (unread ? `(未読 ${unread})` : '')]].map(([k, label]) =>
+// メニューでは1つにまとめた2つの画面(予定とお知らせ・ノートと目標)を、上のボタンで切り替える
+const switcher = (key, items) => el('div', { class: 'seg' }, items.map(([k, label]) =>
   el('a', { class: 'ghost' + (k === key ? ' on' : ''), href: '#' + k, ariaCurrent: k === key ? 'page' : null, textContent: label })));
+const eventsOrNotices = (key, unread) => switcher(key, [['events', '予定'], ['announcements', 'お知らせ' + (unread ? `(未読 ${unread})` : '')]]);
 async function viewAnnouncements(main, sec) {
   const nt = await loadNotices();
   main.append(eventsOrNotices('announcements', 0));
@@ -1376,6 +1380,7 @@ async function viewTests(main, sec) {
 }
 
 async function viewList(main, key, sec) {
+  if (key === 'notes' || key === 'goals') main.append(switcher(key, [['notes', 'ノート'], ['goals', '目標']]));
   const [col, asc] = sec.order;
   const { data, error } = await q(sec.table, col, asc), rows = visibleRows(sec, data || []);
   if (error) main.append(el('p', { class: 'msg', textContent: '読み込めませんでした' }));
@@ -1416,7 +1421,7 @@ async function render() {
   const key = location.hash.slice(1) || 'home', token = ++state.token;
   // 別の画面に移るときは、新しい内容が届くまで、前の画面の中身を残さない(同じ画面の更新では、ちらつかせない)
   if (state.shown !== key) $('main').replaceChildren(el('p', { class: 'muted', textContent: '読み込み中…' }));
-  const sec = SECTIONS[key], tab = TABS.find((t) => t[0] === key)?.[0] || (MENU.includes(key) || key === 'announcements' ? 'menu' : 'home');
+  const sec = SECTIONS[key], tab = TABS.find((t) => t[0] === key)?.[0] || (MENU.includes(key) || IN_MENU.includes(key) ? 'menu' : 'home');
   $('title').textContent = key === 'home' ? 'HOME' : key === 'menu' ? 'MENU' : key === 'ranking' ? 'RANKING' : sec?.label || '';
   $('navin').replaceChildren(...TABS.map(([id, label, d]) => {
     const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', '0 0 24 24'); const path = document.createElementNS(NS, 'path'); path.setAttribute('d', d); svg.append(path);

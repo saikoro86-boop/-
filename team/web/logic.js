@@ -212,6 +212,13 @@
 
   // 日付が仮(メモに「日付は仮」とある)の試合か。仮の日付は画面に出さない
   function isTentativeDate(m) { return /日付は仮/.test((m && m.memo) || ''); }
+  // 協会サイトの自動取り込みで、相手の名前がまだ入っていない試合か(仮の言葉が入っている)
+  function needsOpponent(m) { return !!m && m.source === 'assoc' && (!m.opponent || /確認してください/.test(m.opponent)); }
+  // 「vs 相手(学校)」の文。名前がないときは学校だけを出す(学校もなければ「相手の記録なし」)
+  function opponentText(m) {
+    const name = String(m.opponent ?? '').trim(), school = String(m.opponent_school ?? '').trim();
+    return 'vs ' + (name ? name + (school ? `(${school})` : '') : school || '相手の記録なし');
+  }
   // YouTube のリンクから動画IDを取り出す(watch / youtu.be / shorts / embed / live)。YouTube 以外は null
   function youtubeId(url) {
     let u; try { u = new URL(String(url || '').trim()); } catch (e) { return null; }
@@ -416,7 +423,7 @@
     return Object.fromEntries([...found].map(([id, x]) => [id, x.l]));
   }
 
-  const api = { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, RESULTS, MATCH_TYPES, FORMATS, SLOTS, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay, currentServer, livePointPatch, closeSetPatch, undoStack, withUndo, SHOTS, SHOTS_MAX, SHOT_LEN, cleanShots, shotChoices, pointLabel, pointStats, serveStats, attachLive };
+  const api = { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, needsOpponent, opponentText, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, RESULTS, MATCH_TYPES, FORMATS, SLOTS, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay, currentServer, livePointPatch, closeSetPatch, undoStack, withUndo, SHOTS, SHOTS_MAX, SHOT_LEN, cleanShots, shotChoices, pointLabel, pointStats, serveStats, attachLive };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TeamLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

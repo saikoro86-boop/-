@@ -248,8 +248,11 @@ button.tile { border: 0; text-align: left; font-family: inherit; cursor: pointer
 /* 小さい画面(iPhone SE など)での崩れ直し */
 .chips { flex-wrap: wrap; } .chips .pill { white-space: nowrap; flex: none; }
 .batch-foot { flex-wrap: nowrap; gap: 6px; } .batch-foot .btn { flex: 1 1 0; min-width: 0; padding: 8px 6px; font-size: 14px; white-space: nowrap; } .batch-foot .ghost { flex: none; padding: 4px 8px; font-size: 12px; }
+/* 長い見出し(テニスノート・ライブスコアなど)と「ログアウト」を、折り返さず1行に収める */
+h1, header .ghost { white-space: nowrap; } header .ghost { flex: none; }
+@media (max-width: 430px) { h1 { font-size: 22px; letter-spacing: 0; } }
 @media (max-width: 380px) {
-  h1 { font-size: 22px; } .brand { font-size: 14px; } header { gap: 6px; }
+  h1 { font-size: 18px; } .brand { font-size: 14px; } header { gap: 6px; }
   header .ghost { padding: 4px 8px; font-size: 12px; }
 }
 
