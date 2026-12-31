@@ -349,9 +349,17 @@
     const rest = Object.entries(all || {}).filter(([k]) => k !== id).slice(-(UNDO_MATCHES - 1));
     return Object.fromEntries(stack.length ? [...rest, [id, { at, stack: stack.slice(-UNDO_STEPS) }]] : rest);
   }
-  const SHOTS = ['フォア', 'バック', 'フォアボレー', 'バックボレー', 'スマッシュ'];
-  // 選べる種類を、打つ順に並べる。リターンは、サーブを受ける側だけに、先頭に出す
-  const shotChoices = (serving) => (serving ? SHOTS : ['フォアリターン', 'バックリターン', ...SHOTS]);
+  // ショットの種類の、最初の状態(打つ順)。コーチが「設定」で変えると、保存した並びを使う
+  const SHOTS = ['フォアリターン', 'バックリターン', 'フォア', 'バック', 'フォアボレー', 'バックボレー', 'スマッシュ'];
+  const SHOTS_MAX = 20, SHOT_LEN = 10; // 画面に収まる数と長さ(schema.sql の live_settings と同じ)
+  // 空白・重複・長すぎる名前を整える。1つも残らなければ、最初の状態に戻す
+  function cleanShots(list) {
+    const names = (Array.isArray(list) ? list : []).map((s) => String(s ?? '').normalize('NFKC').trim().slice(0, SHOT_LEN)).filter(Boolean);
+    const uniq = [...new Set(names)].slice(0, SHOTS_MAX);
+    return uniq.length ? uniq : [...SHOTS];
+  }
+  // 選べる種類。名前に「リターン」とつくものは、サーブを受ける側にだけ出す
+  const shotChoices = (list, serving) => cleanShots(list).filter((s) => !serving || !s.includes('リターン'));
   // ポイントの決まり方を、短い言葉にする(選んでいなければ空)
   function pointLabel(p) {
     if (p.how === 'ace') return 'サービスエース';
@@ -381,7 +389,34 @@
     return out;
   }
 
-  const api = { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, RESULTS, MATCH_TYPES, FORMATS, SLOTS, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay, currentServer, livePointPatch, closeSetPatch, undoStack, withUndo, shotChoices, pointLabel, pointStats, serveStats };
+  // 試合記録に、同じ試合のライブスコアを結び付ける({ 記録のid: ライブスコア })。公式の結果は後日入るので、表示するときに探す。
+  // 相手の名前が両方にあれば、名前が合う7日以内のもの(公式の日付は、1日目にそろうことがある)。ライブ側の名前が空なら、同じ日だけ。
+  // 1つに決められないときは、結び付けない(別の試合の内訳を出さないため)
+  function attachLive(matches, lives) {
+    const day = (s) => Date.parse(String(s).slice(0, 10) + 'T00:00:00Z') / 864e5;
+    const liveDay = (l) => day(new Date(Date.parse(l.created_at) + 9 * 3600e3).toISOString());
+    const people = (s) => String(s ?? '').split(/[・/／、,]/).map(nameKey).filter((x) => x.length >= 2);
+    const sameName = (a, b) => people(a).some((x) => people(b).some((y) => x.startsWith(y) || y.startsWith(x)));
+    const plain = (s) => normalizeScore(s).replace(/\(\d+\)/g, '');
+    const sameScore = (m, l) => !!m.score && plain(m.score) === (l.sets || []).map((s) => `${s.us}-${s.them}`).join(', ');
+    const found = new Map();
+    for (const l of lives || []) {
+      if (l.status !== 'finished' || !l.player_id) continue;
+      const ours = [l.player_id, l.partner_id].filter(Boolean), named = people(l.opponent).length > 0;
+      let hits = (matches || []).filter((m) => !m.pending && m.match_type === l.match_type && ours.includes(m.player_id) && (!m.partner_id || ours.includes(m.partner_id)))
+        .map((m) => ({ m, gap: Math.abs(day(m.played_on) - liveDay(l)) }))
+        .filter(({ m, gap }) => (named ? gap <= 7 && sameName(m.opponent, l.opponent) : gap === 0));
+      const near = Math.min(...hits.map((h) => h.gap));
+      hits = hits.filter((h) => h.gap === near);
+      if (hits.length > 1) hits = hits.filter((h) => sameScore(h.m, l));
+      if (hits.length !== 1) continue;
+      const { m, gap } = hits[0], rank = [gap, sameScore(m, l) ? 0 : 1], old = found.get(m.id);
+      if (!old || rank[0] < old.rank[0] || (rank[0] === old.rank[0] && rank[1] < old.rank[1])) found.set(m.id, { l, rank });
+    }
+    return Object.fromEntries([...found].map(([id, x]) => [id, x.l]));
+  }
+
+  const api = { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, RESULTS, MATCH_TYPES, FORMATS, SLOTS, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay, currentServer, livePointPatch, closeSetPatch, undoStack, withUndo, SHOTS, SHOTS_MAX, SHOT_LEN, cleanShots, shotChoices, pointLabel, pointStats, serveStats, attachLive };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TeamLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

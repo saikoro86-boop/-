@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-const { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay, currentServer, livePointPatch, closeSetPatch, pointLabel, pointStats, shotChoices, serveStats, undoStack, withUndo } = createRequire(import.meta.url)('../web/logic.js');
+const { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay, currentServer, livePointPatch, closeSetPatch, pointLabel, pointStats, SHOTS, cleanShots, shotChoices, serveStats, attachLive, undoStack, withUndo } = createRequire(import.meta.url)('../web/logic.js');
 
 test('スコアの表記を半角にそろえる', () => {
   assert.equal(normalizeScore('６－４、３ー６  7-5'), '6-4, 3-6 7-5');
@@ -350,12 +350,17 @@ test('ライブスコア: タイブレーク中にセットを終えると、点
   assert.deepEqual(closeSetPatch(live()).sets, [], '0-0 のセットは残さない');
 });
 
-test('ライブスコア: 種類の選択肢。リターンは、受ける側だけに先頭で出す。前に付けた、今はない種類も読める', () => {
+test('ライブスコア: 種類の選択肢。リターンは受ける側だけ。コーチの設定があれば、その並びを使う', () => {
   const base = ['フォア', 'バック', 'フォアボレー', 'バックボレー', 'スマッシュ'];
-  assert.deepEqual(shotChoices(true), base);
-  assert.deepEqual(shotChoices(false), ['フォアリターン', 'バックリターン', ...base]);
+  assert.deepEqual(shotChoices(null, true), base);
+  assert.deepEqual(shotChoices(null, false), ['フォアリターン', 'バックリターン', ...base]);
+  assert.deepEqual(shotChoices(['ロブ', 'リターン', 'フォア'], false), ['ロブ', 'リターン', 'フォア']);
+  assert.deepEqual(shotChoices(['ロブ', 'リターン', 'フォア'], true), ['ロブ', 'フォア']);
+  assert.deepEqual(cleanShots([' ロブ ', 'ロブ', '', null]), ['ロブ'], '空白と重複を整える');
+  assert.deepEqual(cleanShots([]), SHOTS, '空なら、最初の状態');
+  assert.equal(cleanShots(Array.from({ length: 30 }, (_, i) => `s${i}`)).length, 20);
   assert.equal(pointLabel({ how: 'error', shot: 'バックリターン' }), 'バックリターンミス');
-  assert.equal(pointLabel({ how: 'winner', shot: 'パッシング' }), 'パッシングウィナー');
+  assert.equal(pointLabel({ how: 'winner', shot: 'パッシング' }), 'パッシングウィナー', '外した種類で付けた記録も読める');
 });
 
 test('ライブスコア: 1st・2ndのサーブを記録して、サーブした側ごとに確率を出す', () => {
@@ -381,4 +386,22 @@ test('ライブスコア: 元に戻す控えは、ほかの人が進めたら使
   for (const id of ['b', 'c', 'd', 'e']) all = withUndo(all, id, 't', [step(0)]);
   assert.deepEqual(Object.keys(all), ['b', 'c', 'd', 'e']);
   assert.equal(withUndo(all, 'e', 't', []).e, undefined, '全部戻したら消す');
+});
+
+test('試合記録に、同じ試合のライブスコアを結び付ける。決められないときは結び付けない', () => {
+  const l = (o = {}) => ({ id: 9, status: 'finished', created_at: '2026-12-12T20:00:00Z', player_id: 'a', partner_id: null, match_type: 'シングルス', opponent: '山田太郎', sets: [{ us: 6, them: 4 }], ...o }); // 日本時間では 12/13
+  const m = (o = {}) => ({ id: 1, played_on: '2026-12-13', player_id: 'a', partner_id: null, match_type: 'シングルス', opponent: '山田 太郎', score: '6-4', pending: false, ...o });
+  const ids = (ms, ls) => Object.fromEntries(Object.entries(attachLive(ms, ls)).map(([k, v]) => [k, v.id]));
+  assert.deepEqual(ids([m()], [l()]), { 1: 9 });
+  assert.deepEqual(ids([m({ played_on: '2026-12-10', opponent: '山田', score: null })], [l()]), { 1: 9 }, '大会の1日目の日付・苗字だけ・スコアなしでも');
+  assert.deepEqual(ids([m({ played_on: '2026-12-01' })], [l()]), {}, '離れた日');
+  assert.deepEqual(ids([m({ opponent: '高田' })], [l()]), {}, '相手が違う');
+  assert.deepEqual(ids([m({ player_id: 'b' })], [l()]), {}, '選手が違う');
+  assert.deepEqual(ids([m({ pending: true })], [l()]), {}, '確認待ち');
+  assert.deepEqual(ids([m()], [l({ status: 'in_progress' })]), {}, '試合中');
+  assert.deepEqual(ids([m()], [l({ opponent: null })]), { 1: 9 }, '相手が空欄でも、同じ日に1試合だけなら');
+  assert.deepEqual(ids([m(), m({ id: 2, opponent: '高田', score: '2-6' })], [l({ opponent: null })]), { 1: 9 }, '空欄で2試合なら、スコアで決める');
+  assert.deepEqual(ids([m(), m({ id: 2, opponent: '高田' })], [l({ opponent: null })]), {}, 'スコアも同じなら、決めない');
+  assert.deepEqual(ids([m({ player_id: 'b', partner_id: 'a', match_type: 'ダブルス', opponent: '高田・山田' })], [l({ partner_id: 'b', match_type: 'ダブルス', opponent: '山田・高田' })]), { 1: 9 }, 'ペアは、順番が違ってもよい');
+  assert.deepEqual(attachLive([], undefined), {});
 });
