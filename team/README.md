@@ -97,7 +97,7 @@
 
 確かめたこと:
 - `supabase/tests/rls.test.mjs`: 権限65項目。Supabase の土台を再現した PostgreSQL 互換のデータベースで `schema.sql` を動かし、「だれが何を見られる・書けるか」を確かめます(2回実行しても壊れないことも)。
-- 個人コードの作り方(偏りなし・紛らわしい文字なし・重複なし)とハッシュ化は、動かして確かめました。
+- `supabase/tests/common.test.mjs`: 個人コード・仮パスワードの作り方(紛らわしい文字を含まない・重複しない)と、応答の組み立て(応答コード・CORS)を確かめます。実行: `TS_NODE_TRANSPILE_ONLY=true node --require ts-node/register --test team/supabase/tests/common.test.mjs`(`common.ts` は Deno 向けで `Deno.env` を使うため、型チェックなしで読み込みます)。
 - 画面は、iPhone SE と iPhone 13、ライトとダークで、見本を使って確かめました。
 
 **まだ確かめていないこと(設置のときに、必ず試してください)**:
