@@ -127,7 +127,7 @@ const TABS = [
   ['menu', 'メニュー', 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z'],
 ];
 
-const state = { me: null, players: [], teams: [], filter: 'all', token: 0, quiz: null, shown: null, flash: null, importNote: null, liveUndo: null };
+const state = { me: null, players: [], teams: [], filter: 'all', token: 0, quiz: null, shown: null, flash: null, importNote: null, liveUndo: null, liveFault: null };
 const role = () => state.me?.role;
 const isCoach = () => role() === 'coach';
 const canAdd = (sec) => !!sec && !sec.noAdd && (!sec.add || sec.add.includes(role()));
@@ -775,16 +775,18 @@ async function saveLive(m, patch, undoable = true) {
   } finally { liveBusy = false; }
   closeSheet(); await render();
 }
+// 1stサーブがフォルトだったか。この端末だけで覚え、点が入る(= 更新時刻が変わる)と、自動で1stに戻る
+const isSecond = (m) => state.liveFault?.id === m.id && state.liveFault.at === m.updated_at;
 // 点を取った側を押すと、決まり方を選ぶ画面を出す。急ぐときは、選ばずに点だけ入れられる
 function chooseLivePoint(m, side) {
   const L = window.TeamLogic, other = side === 'us' ? 'them' : 'us', sv = L.currentServer(m);
-  const save = (kind) => () => saveLive(m, L.livePointPatch(m, side, kind));
+  const save = (kind) => () => saveLive(m, L.livePointPatch(m, side, kind, isSecond(m)));
   const btn = (kind) => el('button', { class: 'btn', type: 'button', textContent: kind.shot || L.pointLabel(kind), onclick: save(kind) });
   const group = (title, ...btns) => [el('h3', { class: 'shot-h', textContent: title }), el('div', { class: 'shots' }, ...btns)];
   showSheet(`${liveName(m, side)}のポイント`,
     el('button', { class: 'btn ball shot-skip', type: 'button', textContent: '選ばずに点だけ入れる', onclick: save(null) }),
-    ...group(`${liveName(m, side)}のウィナー`, sv !== other ? btn({ how: 'ace' }) : null, ...L.SHOTS.map((shot) => btn({ how: 'winner', shot }))),
-    ...group(`${liveName(m, other)}のミス`, sv !== side ? btn({ how: 'df' }) : null, ...L.SHOTS.map((shot) => btn({ how: 'error', shot }))));
+    ...group(`${liveName(m, side)}のウィナー`, sv !== other ? btn({ how: 'ace' }) : null, ...L.shotChoices('winner', sv === side).map((shot) => btn({ how: 'winner', shot }))),
+    ...group(`${liveName(m, other)}のミス`, sv !== side ? btn({ how: 'df' }) : null, ...L.shotChoices('error', sv === other).map((shot) => btn({ how: 'error', shot }))));
 }
 function finishLiveMatch(m) {
   // 「このセットを終える」を押さずに試合を終えたときは、今のセットのゲーム数も、最後のセットとして記録に残す
@@ -811,8 +813,11 @@ function liveName(m, side) {
 const liveOpen = new Set();
 function liveStats(m) {
   const st = window.TeamLogic.pointStats(m.points);
-  if (!st.us.length && !st.them.length) return null;
-  const col = (side) => el('div', {}, el('b', { textContent: liveName(m, side) }), ...st[side].map(([k, n]) => el('div', { textContent: `${k} ${n}` })));
+  const sv = window.TeamLogic.serveStats(m.points);
+  if (!st.us.length && !st.them.length && !sv.us.total && !sv.them.total) return null;
+  const rate = (label, n, total) => (total ? el('div', { textContent: `${label} ${Math.round((n / total) * 100)}%(${n}/${total})` }) : null);
+  const serve = (x) => [rate('1stの確率', x.first, x.total), rate('1stで得点', x.won1, x.first), rate('2ndで得点', x.won2, x.second)];
+  const col = (side) => el('div', {}, el('b', { textContent: liveName(m, side) }), ...serve(sv[side]), ...st[side].map(([k, n]) => el('div', { textContent: `${k} ${n}` })));
   const d = el('details', { class: 'live-stats', open: liveOpen.has(m.id) }, el('summary', { textContent: 'ポイントの内訳' }), el('div', { class: 'live-cols' }, col('us'), col('them')));
   d.addEventListener('toggle', () => (d.open ? liveOpen.add(m.id) : liveOpen.delete(m.id)));
   return d;
@@ -828,7 +833,7 @@ function liveCard(m, canEditLive) {
   if (playing) {
     const pts = L.pointDisplay({ us: m.pts_us, them: m.pts_them, tiebreak: m.tiebreak }), sv = L.currentServer(m), last = (m.points || []).at(-1);
     const row = (side, name) => el('div', { class: 'live-row' + (sv === side ? ' serving' : '') },
-      el('span', { class: 'live-name' }, txt(name), sv === side ? el('span', { class: 'chip ball', textContent: '🎾 サーブ' }) : null), el('b', { textContent: pts[side] }));
+      el('span', { class: 'live-name' }, txt(name), sv === side ? el('span', { class: 'chip ball', textContent: canEditLive && isSecond(m) ? '🎾 2nd' : '🎾 サーブ' }) : null), el('b', { textContent: pts[side] }));
     card.append(el('div', { class: 'live-points' }, row('us', us), row('them', them)));
     if (last && L.pointLabel(last)) card.append(el('p', { class: 'muted', textContent: `直前: ${liveName(m, last.how === 'error' || last.how === 'df' ? (last.w === 'us' ? 'them' : 'us') : last.w)}の${L.pointLabel(last)}` }));
     if (canEditLive) {
@@ -839,6 +844,9 @@ function liveCard(m, canEditLive) {
       if (!m.server) card.append(el('p', { class: 'muted', textContent: '最初のサーブはどちらですか?' }), el('div', { class: 'actions' },
         ghost(us, () => saveLive(m, { server: 'us' })), ghost(them, () => saveLive(m, { server: 'them' }))));
       card.append(
+        m.server ? el('button', { class: 'ghost live-fault', type: 'button', textContent: isSecond(m) ? '2ndサーブ中(押すと1stに戻す)' : '1stがフォルトなら押す', onclick: () => {
+          state.liveFault = isSecond(m) ? null : { id: m.id, at: m.updated_at }; render();
+        } }) : '',
         el('div', { class: 'actions' },
           el('button', { class: 'btn ball', type: 'button', textContent: 'こちら +1', onclick: () => chooseLivePoint(m, 'us') }),
           el('button', { class: 'btn', type: 'button', textContent: '相手 +1', onclick: () => chooseLivePoint(m, 'them') }),
