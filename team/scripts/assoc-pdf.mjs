@@ -74,3 +74,11 @@ export function findPlayerMentions(items, fullName) {
 export function findPlayerMentionsBySurname(items, surname) {
   return mentionsOf(items, (str) => str.includes(surname));
 }
+
+// サーキット大会の「年齢・年・第何戦」をそろえた鍵(書き方が違っても、同じ大会だと分かるように)。3つそろわなければ null
+export function circuitKey(title) {
+  const t = String(title ?? '').normalize('NFKC');
+  if (!t.includes('サーキット')) return null;
+  const age = t.match(/U\s*(\d+)/i), year = t.match(/20\d\d/), no = t.match(/第\s*(\d+)\s*戦/);
+  return age && year && no ? `U${age[1]}-${year[0]}-${Number(no[1])}` : null;
+}

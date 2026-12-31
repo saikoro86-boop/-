@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-const { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay, currentServer, livePointPatch, closeSetPatch, pointLabel, pointStats, SHOTS, cleanShots, shotChoices, serveStats, attachLive, undoStack, withUndo } = createRequire(import.meta.url)('../web/logic.js');
+const { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay, currentServer, livePointPatch, closeSetPatch, pointLabel, pointStats, SHOTS, cleanShots, shotChoices, serveStats, attachLive, undoStack, withUndo, needsOpponent, opponentText } = createRequire(import.meta.url)('../web/logic.js');
 
 test('スコアの表記を半角にそろえる', () => {
   assert.equal(normalizeScore('６－４、３ー６  7-5'), '6-4, 3-6 7-5');
@@ -404,4 +404,17 @@ test('試合記録に、同じ試合のライブスコアを結び付ける。�
   assert.deepEqual(ids([m(), m({ id: 2, opponent: '高田' })], [l({ opponent: null })]), {}, 'スコアも同じなら、決めない');
   assert.deepEqual(ids([m({ player_id: 'b', partner_id: 'a', match_type: 'ダブルス', opponent: '高田・山田' })], [l({ partner_id: 'b', match_type: 'ダブルス', opponent: '山田・高田' })]), { 1: 9 }, 'ペアは、順番が違ってもよい');
   assert.deepEqual(attachLive([], undefined), {});
+});
+
+test('相手の名前がない試合は、学校だけを出す(「null」と出さない)', () => {
+  assert.equal(opponentText({ opponent: '有岡', opponent_school: 'まほろば' }), 'vs 有岡(まほろば)');
+  assert.equal(opponentText({ opponent: null, opponent_school: '高石中' }), 'vs 高石中');
+  assert.equal(opponentText({ opponent: '有岡', opponent_school: null }), 'vs 有岡');
+  assert.equal(opponentText({ opponent: ' ', opponent_school: null }), 'vs 相手の記録なし');
+});
+
+test('自動取り込みで、相手がまだ入っていない試合だけを見分ける', () => {
+  assert.equal(needsOpponent({ source: 'assoc', opponent: '(対戦相手を確認してください)' }), true);
+  assert.equal(needsOpponent({ source: 'assoc', opponent: '有岡' }), false);
+  assert.equal(needsOpponent({ source: null, opponent: null }), false);
 });

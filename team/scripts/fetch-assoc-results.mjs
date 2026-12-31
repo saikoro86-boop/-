@@ -3,7 +3,7 @@
 // コーチが「試合」ページで確認・承認するまで、選手には見えない(matches_read のRLSで隠れる)。
 // コーチがアプリから手動で実行する(GitHub Actions の workflow_dispatch)。サイトへの負荷を抑えるため、PDFの取得は1秒間隔。
 import { createClient } from '@supabase/supabase-js';
-import { extractPdfItems, findPlayerMentions, findPlayerMentionsBySurname } from './assoc-pdf.mjs';
+import { circuitKey, extractPdfItems, findPlayerMentions, findPlayerMentionsBySurname } from './assoc-pdf.mjs';
 
 const SUPABASE_URL = 'https://papupnebwllcneknuqdh.supabase.co'; // anon キーと同じく秘密ではない
 const SERVICE_KEY = process.env.TEAM_SUPABASE_SERVICE_ROLE_KEY;
@@ -54,6 +54,11 @@ async function main() {
   if (perr) throw perr;
   const roster = (players || []).filter((p) => (p.name || '').trim());
 
+  // すでに試合記録があるサーキット大会は、下書きを作らない(同じ試合が2つ並ぶため)
+  const { data: have, error: herr } = await sb.from('matches').select('player_id, tournament').ilike('tournament', '%サーキット%');
+  if (herr) throw herr;
+  const recorded = new Set((have || []).map((m) => `${m.player_id}|${circuitKey(m.tournament)}`));
+
   let drafted = 0;
   for (const url of fresh) {
     try {
@@ -68,6 +73,7 @@ async function main() {
         const mentions = full ? findPlayerMentions(items, full) : findPlayerMentionsBySurname(items, p.name.trim());
         if (!mentions.length) continue;
         const { title, league } = mentions[0];
+        if (circuitKey(title) && recorded.has(`${p.id}|${circuitKey(title)}`)) continue;
         const where = [title, league].filter(Boolean).join(' ') || '元のPDF';
         const confirm = full
           ? `自動取り込み(日付・対戦相手・結果を確認してください): ${where} に名前が出ています`

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { extractPdfItems, findTitles, findLeagueLabels, findPlayerMentions, findPlayerMentionsBySurname } from '../scripts/assoc-pdf.mjs';
+import { circuitKey, extractPdfItems, findTitles, findLeagueLabels, findPlayerMentions, findPlayerMentionsBySurname } from '../scripts/assoc-pdf.mjs';
 
 const fixture = fileURLToPath(new URL('./fixtures/nara-tennis-u14-9sen-result.pdf', import.meta.url));
 const buf = readFileSync(fixture);
@@ -48,4 +48,13 @@ test('名字だけでも見つかる(緩い照合)。フルネームと同じ場
   const bySurname = findPlayerMentionsBySurname(items, '久田');
   const byFullName = findPlayerMentions(items, '久田 将維');
   assert.deepEqual(bySurname, byFullName);
+});
+
+test('サーキット大会は、書き方が違っても、同じ大会だと分かる', () => {
+  assert.equal(circuitKey('Ｕ14　奈良県ジュニアサーキット大会2026　第７戦【グレードB】予選リーグ'), 'U14-2026-7');
+  assert.equal(circuitKey('U14サーキット2026 第7戦(グレードB)'), 'U14-2026-7');
+  assert.notEqual(circuitKey('U14サーキット2026 第9戦(グレードD)'), circuitKey('U12サーキット2026 第9戦(グレードD)'));
+  assert.equal(circuitKey('奈良県テニス協会の結果より'), null);
+  assert.equal(circuitKey('U14サーキット 第7戦'), null); // 年が分からないときは、同じとは決めない
+  assert.equal(circuitKey(null), null);
 });
