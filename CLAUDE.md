@@ -59,7 +59,7 @@ node --require ts-node/register --test tests/fees.test.ts
 | `config/` | 手で管理するデータ。`courts.json`(対象サイト・電話番号)、`fees.json`(料金)、`official.json`(公式ページ)、`places.json`・`coords.json`(場所)、`courtinfo.json`(コートの種類) |
 | `public/` | 公開される画面。`index.html`(画面の組み立て)、`app-logic.js`(画面に触らない処理: 日付・時間・距離・枠のまとめ・カレンダーの文。`tests/app-logic.test.ts` でテスト)、`sw.js`、`manifest.webmanifest`、`icons/` |
 | `tests/` | `*.test.ts` と `fixtures/`(実サイトの画面・応答を保存したもの) |
-| `worker/` | 中継役(Cloudflare Worker): 手動更新ボタンと、3時間おきの「時計」(GitHub の定期実行が飛ばされたときだけ補う)、自宅PCからの取り込みの受け口(`/ingest`・`/ingest-data`。KV に保存)。`src/` が元、`worker.js` は生成物。`worker/src` を変えたら `npm run worker:build` で作り直し、Cloudflare に貼り直す(`tests/refresh.test.ts` が、生成物を実際に動かして確かめる) |
+| `worker/` | 中継役(Cloudflare Worker): 手動更新ボタンと、3時間おきの「時計」(GitHub の定期実行が飛ばされたときだけ補う)、自宅PCからの取り込みの受け口(`/ingest`・`/ingest-data`。KV に保存)と、スマホで取り込んだ空きの共有(`/phone`)。`src/` が元、`worker.js` は生成物。`worker/src` を変えたら `npm run worker:build` で作り直し、Cloudflare に貼り直す(`tests/refresh.test.ts` が、生成物を実際に動かして確かめる) |
 | `.github/workflows/courts.yml` | 3時間ごとの取得と公開 |
 
 生成物は手で編集せず、`public/data2.json` と `dist/` はコミットもしません: `worker/worker.js`、`public/bookmarklet.html`、`public/data2.json`、`dist/`。画面を確かめるときのデータは、`npm run courts:build` で作るか、公開サイトの `data2.json` を `public/` に置きます。
@@ -114,6 +114,6 @@ node --require ts-node/register --test tests/fees.test.ts
 
 - 既定のブランチは `claude/puppeteer-form-automation-dd1dmz`。作業は指定された作業ブランチで行い、PR をこのブランチに向けます。
 - **マージは、利用者が「はい」と言ってから。** PR は squash でマージします。
-- マージ後は、`courts.yml` を既定のブランチで手動実行し、成功と公開を確かめます(画面の変更は、この実行で初めて公開サイトに出ます)。
+- マージ後は、`courts.yml` を既定のブランチで手動実行し、成功と公開を確かめます(画面の変更は、この実行で初めて公開サイトに出ます)。取得が見送り(`guard.ts`)で失敗する間は、`screen_only=true` で画面だけを公開できます。
 - squash のあと、作業ブランチが既定のブランチと食い違います。次の PR の前に `git merge -s ours origin/<既定のブランチ>` で合わせます(中身が同じことを `git diff` で確かめてから。force push はしません)。
 - 利用者への報告は日本語で、専門用語を避け、できたこと・確かめたこと・確かめられていないことを分けて書きます。

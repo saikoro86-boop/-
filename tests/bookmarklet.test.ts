@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { bookmarkletCode } from "../src/bookmarklet/build";
+import { bookmarkletCode, bookmarkletHref } from "../src/bookmarklet/build";
 import { kashikanPageDate, kashikanSiteOf, parseKashikanPage } from "../src/courts/kashikan-page";
 import { isOpen, isTennisCourt, parseAvailability } from "../src/courts/kashikan";
 import { fetchDay } from "../src/courts/kashikan-fetch";
@@ -9,12 +9,12 @@ import { fetchDay } from "../src/courts/kashikan-fetch";
 const fx = (n: string) => readFileSync(__dirname + "/fixtures/" + n, "utf-8");
 const APP = "https://app.test/";
 
-/** 生成したブックマークレットを、ブラウザの代わりの入れ物で実際に動かす(つなげ忘れた関数があれば、ここで落ちる) */
+/** 実際に登録する文字(1行にしたもの)を、ブラウザの代わりの入れ物で実際に動かす(つなげ忘れた関数があれば、ここで落ちる) */
 function run(html: string, href: string, target: "kashikan" | "kizugawa" = "kashikan") {
   const location = { href };
   let alerted: string | null = null;
   const btoa = (s: string) => Buffer.from(s, "binary").toString("base64");
-  new Function("document", "location", "alert", "btoa", bookmarkletCode(APP, "", target))({ documentElement: { outerHTML: html } }, location, (m: string) => { alerted = m; }, btoa);
+  new Function("document", "location", "alert", "btoa", decodeURIComponent(bookmarkletHref(APP, target).slice("javascript:".length)))({ documentElement: { outerHTML: html } }, location, (m: string) => { alerted = m; }, btoa);
   const m = location.href.match(/^https:\/\/app\.test\/#import=(.+)$/);
   const payload = m ? JSON.parse(decodeURIComponent(escape(Buffer.from(m[1], "base64").toString("binary")))) : null;
   return { payload, alerted: alerted as string | null };
@@ -84,27 +84,9 @@ test("fetchDay・木津川市のコードは、奈良市・生駒市用のブッ
 });
 
 test("奈良市・生駒市のコードは、木津川市用のブックマークレットの中に入らない", () => {
-  assert.ok(!/parseKashikanPage/.test(bookmarkletCode(APP, "", "kizugawa")));
+  assert.ok(!/parseKashikanPage/.test(bookmarkletCode(APP, "kizugawa")));
 });
 
-class FakeBlob { parts: string[]; constructor(parts: string[]) { this.parts = parts; } }
-
-test("ブックマークレット: 奈良市・生駒市は、自宅PCが止まっている間の共有用に sendBeacon で中継役へも送る", () => {
-  const WORKER = "https://worker.test";
-  const calls: { url: string; body: string }[] = [];
-  const navigator = { sendBeacon: (url: string, b: FakeBlob) => { calls.push({ url, body: b.parts[0] }); return true; } };
-  const location = { href: "https://k6.p-kashikan.jp/nara-city/index.php" };
-  const btoa = (s: string) => Buffer.from(s, "binary").toString("base64");
-  new Function("document", "location", "alert", "btoa", "navigator", "Blob", bookmarkletCode(APP, WORKER))(
-    { documentElement: { outerHTML: fx("nara-city-20261114.html") } }, location, () => { throw new Error("想定外のalert"); }, btoa, navigator, FakeBlob,
-  );
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].url, WORKER + "/ingest-phone");
-  const sent = JSON.parse(calls[0].body);
-  assert.deepEqual(sent.sites, ["奈良市"]);
-  assert.ok(sent.slots.length > 0);
-});
-
-test("ブックマークレット: 木津川市のコードには sendBeacon が出てこない(共有の仕組み自体がない)", () => {
-  assert.ok(!/sendBeacon/.test(bookmarkletCode(APP, "https://worker.test", "kizugawa")));
+test("ブックマークレットは、開いている画面を読むだけで、通信しない(共有は、アプリの側から送る)", () => {
+  for (const t of ["kashikan", "kizugawa"] as const) assert.ok(!/sendBeacon|fetch\(|XMLHttpRequest/.test(bookmarkletCode(APP, t)));
 });

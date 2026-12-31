@@ -72,6 +72,8 @@ export function mergeIngest(acc: Collected, data: IngestData, allowed: string[],
   if (ageH < 0 || ageH > maxAgeH) return `取り込みデータが古い(${ageH.toFixed(1)}時間前)ので使いません`;
   const sites = data.sites.filter((s) => allowed.includes(s));
   if (!sites.length) return "取り込みデータに、対象のエリアがありません";
+  // 貼り直す前の中継役は、スマホの1日分もここに返す。ほかの日まで「空きなし」に見えてしまうので使わない(PCの分には、必ず施設のURLが付く)
+  if (data.slots.length && !Object.keys(data.facilityUrls).length) return "スマホの一部の日だけの取り込みなので、公開データには使いません";
   const ok = new Set(sites);
   for (const s of sites) acc.dropSite(s);
   for (const s of data.slots) if (ok.has(s.site)) acc.slots.push(s);

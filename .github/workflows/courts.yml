@@ -11,6 +11,11 @@ on:
   schedule:
     - cron: "17 */3 * * *"   # 3時間ごと
   workflow_dispatch:
+    inputs:
+      screen_only:
+        description: 画面だけ公開する(空きは取得せず、公開中のデータを引き継ぐ。取得が見送りになる間の、画面の修正用)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -48,7 +53,16 @@ jobs:
           npm run typecheck
           npm test
 
+      - name: 公開中のデータを引き継ぐ(画面だけ公開するとき)
+        if: ${{ inputs.screen_only }}
+        run: |
+          curl -fsS --retry 3 --max-time 30 "$PREV_URL" -o public/data2.json
+          node -e 'const j=JSON.parse(require("fs").readFileSync("public/data2.json","utf8")); if(j.v!==2||!j.byDate) throw new Error("公開中のデータの形が違います"); console.log("引き継ぎ:", j.updatedAt)'
+        env:
+          PREV_URL: https://${{ github.repository_owner }}.github.io/${{ vars.SITE_REPO }}/data2.json
+
       - name: 空き状況を取得
+        if: ${{ !inputs.screen_only }}
         run: npm run courts:build
         env:
           # 前回公開したデータ。新しく空いた枠(🆕)を見つけるのに使う
