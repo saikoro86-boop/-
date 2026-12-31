@@ -134,6 +134,32 @@ create policy matches_read on matches for select to authenticated using (not pen
 drop policy if exists matches_write on matches;
 create policy matches_write on matches for all to authenticated using (is_coach()) with check (is_coach());
 
+-- 協会サイトの自動取り込みが作った「仮の記録」(相手もスコアも結果も空)は、
+-- 同じ選手・同じサーキット大会の本物の結果が入ったら、自動で消す(同じ試合が2つ並ばないように)。
+-- どの入れ方(1件ずつ・まとめて・シートから)でも効くように、アプリではなくデータベースで行う。
+-- 大会は「年齢・年・第何戦」で見分ける。team/scripts/assoc-pdf.mjs の circuitKey と同じ決まり
+create or replace function circuit_key(title text) returns text
+language sql immutable set search_path = public as $$
+  select case when t like '%サーキット%' then
+    'U' || substring(t from '[Uu]\s*(\d+)') || '-' || substring(t from '20\d\d') || '-' || substring(t from '第\s*(\d+)\s*戦')::int end
+  from (select normalize(title, NFKC) as t) x
+$$;
+create or replace function clean_assoc_drafts() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  if new.pending or (new.score is null and new.result is null)
+    or coalesce(new.opponent, new.opponent_school, '') = '' or new.opponent like '%確認してください%'
+    or circuit_key(new.tournament) is null then return null; end if;
+  delete from matches d
+   where d.id <> new.id and d.source = 'assoc' and d.opponent like '%確認してください%'
+     and d.score is null and d.result is null and d.file_path is null
+     and d.player_id in (new.player_id, new.partner_id)
+     and circuit_key(d.tournament) = circuit_key(new.tournament);
+  return null;
+end $$;
+drop trigger if exists clean_assoc_drafts_trg on matches;
+create trigger clean_assoc_drafts_trg after insert or update on matches for each row execute function clean_assoc_drafts();
+
 -- 協会サイトの結果PDFのうち、すでに確認した分の記録(同じPDFを毎日読み直さないため)。アプリ画面からは使わない
 create table if not exists assoc_sources_seen (
   url text primary key,

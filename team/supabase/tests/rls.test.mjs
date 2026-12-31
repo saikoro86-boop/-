@@ -154,6 +154,25 @@ await sup(`update profiles set active=false where id='${ids.rec}'`);
 t('記録係を外す/退部すると書けなくなる', !(await as('rec', `insert into meetings (held_on, title) values (now(), 'x')`)).ok);
 await sup(`update profiles set active=true where id='${ids.rec}'`);
 
+// --- 自動取り込みの仮の記録は、本物の結果が入ったら消える ---
+{
+  const T = 'Ｕ14　奈良県ジュニアサーキット大会2026　第７戦【グレードB】予選リーグ', R = 'U14サーキット2026 第7戦(グレードB)';
+  const draft = (p, title, extra = {}) => sup(`insert into matches (played_on, opponent, player_id, tournament, source, pending, score, memo) values (now(), '${extra.opponent || '(対戦相手を確認してください)'}', '${p}', '${title}', 'assoc', ${extra.pending ?? true}, ${extra.score ? `'${extra.score}'` : 'null'}, 'かり')`);
+  const real = (title, cols = {}) => as('coach', `insert into matches (played_on, opponent, player_id, tournament, score, result, pending, memo) values (now(), '有岡', '${ids.a1}', '${title}', ${cols.empty ? 'null, null' : `'4-2', '勝'`}, ${!!cols.pending}, 'ほんもの')`);
+  const left = async () => Number((await sup(`select count(*)::int as n from matches where memo = 'かり'`))[0].rows[0].n);
+  const clear = () => sup(`delete from matches where memo in ('かり', 'ほんもの')`);
+  await draft(ids.a1, T); await draft(ids.a1, T, { pending: false }); // 確認待ちも、うっかり承認したものも
+  t('仮の記録: 本物の結果が入ると、消える', (await real(R)).ok && await left() === 0); await clear();
+  await draft(ids.a2, T); await draft(ids.a1, T.replace('第７戦', '第９戦')); await draft(ids.a1, T.replace('2026', '2025')); await draft(ids.a1, T.replace('Ｕ14', 'Ｕ12')); await draft(ids.a1, '奈良県テニス協会の結果より');
+  t('仮の記録: ほかの選手・ほかの大会の分は、消さない', (await real(R)).ok && await left() === 5); await clear();
+  await draft(ids.a1, T, { opponent: '山田' }); await draft(ids.a1, T, { score: '4-0' });
+  t('仮の記録: 相手かスコアを入れたものは、消さない', (await real(R)).ok && await left() === 2); await clear();
+  await draft(ids.a1, T);
+  t('仮の記録: 結果がまだの試合・確認待ちの試合では、消さない', (await real(R, { empty: true })).ok && (await real(R, { pending: true })).ok && await left() === 1);
+  t('仮の記録: あとから結果を入れたときも、消える', (await as('coach', `update matches set score = '4-1', result = '勝' where memo = 'ほんもの' and not pending`)).ok && await left() === 0);
+  t('仮の記録: 本物の試合は、残る', (await sup(`select * from matches where memo = 'ほんもの'`))[0].rows.length === 2); await clear();
+}
+
 // --- テスト ---
 t('選手は問題を作れない', !(await as('a1', `insert into quiz_questions (level, question, choices, answer) values ('ルール','q','a\nb',1)`)).ok);
 t('監督は問題を作れる', (await as('coach', `insert into quiz_questions (level, question, choices, answer) values ('ルール','q','a\nb',1)`)).ok);
