@@ -317,9 +317,11 @@
   const otherSide = (side) => (side === 'us' ? 'them' : 'us');
   // 1ポイント進めたあとに保存する中身。kind は決まり方({ how, shot })で、選ばなければ null
   // how: winner(決めた) / ace / error(取られた側のミス) / df(ダブルフォルト)
-  function livePointPatch(m, side, kind) {
+  // second: 1stサーブがフォルトだったか。n(1 / 2)は、何本目のサーブからのポイントか。サーブ側が未定のときは記録しない
+  function livePointPatch(m, side, kind, second) {
     const r = addPoint({ us: m.pts_us, them: m.pts_them, tiebreak: m.tiebreak }, side, m.no_ad);
     const point = { w: side, how: kind?.how || null, shot: kind?.shot || null, sv: currentServer(m), set: (m.sets || []).length + 1 };
+    if (point.sv) point.n = second || point.how === 'df' ? 2 : 1;
     const patch = { pts_us: r.game.us, pts_them: r.game.them, tiebreak: r.game.tiebreak, points: [...(m.points || []), point] };
     if (r.gameWon) {
       const cur = r.gameWon === 'us' ? 'cur_us' : 'cur_them';
@@ -360,7 +362,18 @@
     return { us: list(count.us), them: list(count.them) };
   }
 
-  const api = { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, RESULTS, MATCH_TYPES, FORMATS, SLOTS, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay, currentServer, livePointPatch, closeSetPatch, shotChoices, pointLabel, pointStats };
+  // サーブの成績(サーブした側ごと)。first=1stが入った数 / total=サーブした数 / won1・won2=1st・2ndからの得点。何本目か記録のない点は数えない
+  function serveStats(points) {
+    const out = {};
+    for (const side of ['us', 'them']) {
+      const own = (points || []).filter((p) => p.sv === side && p.n), n1 = own.filter((p) => p.n === 1), n2 = own.filter((p) => p.n === 2);
+      const won = (list) => list.filter((p) => p.w === side).length;
+      out[side] = { total: own.length, first: n1.length, won1: won(n1), second: n2.length, won2: won(n2) };
+    }
+    return out;
+  }
+
+  const api = { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, RESULTS, MATCH_TYPES, FORMATS, SLOTS, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay, currentServer, livePointPatch, closeSetPatch, shotChoices, pointLabel, pointStats, serveStats };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TeamLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

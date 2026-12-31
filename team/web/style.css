@@ -87,6 +87,7 @@ h2.sec a { font: 700 13px var(--font-b); text-decoration: none; letter-spacing: 
 .live-row.serving { border-left-color: var(--ball); }
 .live-row > b { font: 800 36px/1.1 var(--font-d); } .live-name { min-width: 0; font-weight: 700; } .live-name { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; } .live-name .chip { white-space: nowrap; }
 .live .actions { flex-wrap: wrap; }
+.live-fault { width: 100%; min-height: 44px; border-radius: 22px; font-size: 14px; font-weight: 700; }
 .live-stats { margin-top: 12px; font-size: 14px; } .live-stats summary { min-height: 36px; line-height: 36px; font-weight: 700; cursor: pointer; }
 .live-cols, .shots { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .shot-h { margin: 16px 0 8px; font-size: 14px; } .shots .btn { padding: 0 4px; font-size: 14px; }

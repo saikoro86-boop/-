@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-const { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay, currentServer, livePointPatch, closeSetPatch, pointLabel, pointStats, shotChoices } = createRequire(import.meta.url)('../web/logic.js');
+const { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay, currentServer, livePointPatch, closeSetPatch, pointLabel, pointStats, shotChoices, serveStats } = createRequire(import.meta.url)('../web/logic.js');
 
 test('スコアの表記を半角にそろえる', () => {
   assert.equal(normalizeScore('６－４、３ー６  7-5'), '6-4, 3-6 7-5');
@@ -326,7 +326,7 @@ test('ライブスコア: タイブレークのサーブは、1本目のあと2�
 
 test('ライブスコア: ポイントの決まり方を記録する(選ばなくても点は入る)', () => {
   const p = livePointPatch(live(), 'us', { how: 'error', shot: 'バックボレー' });
-  assert.deepEqual(p.points, [{ w: 'us', how: 'error', shot: 'バックボレー', sv: 'us', set: 1 }]);
+  assert.deepEqual(p.points, [{ w: 'us', how: 'error', shot: 'バックボレー', sv: 'us', set: 1, n: 1 }]);
   assert.equal(p.pts_us, 1);
   assert.equal(livePointPatch(live(), 'them').points[0].how, null);
 });
@@ -356,4 +356,15 @@ test('ライブスコア: 種類の選択肢。リターンはサーブ側に出
   assert.ok(shotChoices('winner', true).includes('パッシング'));
   assert.ok(!shotChoices('error', false).includes('パッシング'));
   assert.equal(pointLabel({ how: 'winner', shot: 'ドロップ' }), 'ドロップウィナー');
+});
+
+test('ライブスコア: 1st・2ndのサーブを記録して、サーブした側ごとに確率を出す', () => {
+  const n = (...a) => livePointPatch(...a).points[0].n;
+  assert.equal(n(live(), 'us', null), 1);
+  assert.equal(n(live(), 'us', null, true), 2);
+  assert.equal(n(live(), 'them', { how: 'df' }), 2, 'ダブルフォルトは、押し忘れても2nd');
+  assert.equal(n(live({ server: null }), 'us', null), undefined, 'サーブ側が未定なら数えない');
+  const st = serveStats([{ sv: 'us', w: 'us', n: 1 }, { sv: 'us', w: 'them', n: 1 }, { sv: 'us', w: 'us', n: 2 }, { sv: 'us', w: 'us' }, { sv: 'them', w: 'us', n: 2 }]);
+  assert.deepEqual(st.us, { total: 3, first: 2, won1: 1, second: 1, won2: 1 });
+  assert.deepEqual(st.them, { total: 1, first: 0, won1: 0, second: 1, won2: 0 });
 });
