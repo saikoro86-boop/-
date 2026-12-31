@@ -16,6 +16,7 @@ function hideSplash() { setTimeout(() => $('splash')?.classList.add('hide'), Mat
 
 // field.type: text / textarea / date / month / number / url / select(options) / player / team / teams(複数) / bool / file
 // add: 追加できる役割(省略 = 全員)。private: 本人とコーチだけが見られる。
+const FITNESS_ENABLED = false; // 体力テストの記録は、まだ使わないので隠している(true に戻せば、トレーニングと選手のページに出る。記録の表は残してある)
 const RANK_ENABLED = false; // 「ランク」の仕組みを使うかどうか、まだ決まっていないので、いったん非表示(true に戻せば、入力欄・バッジ・ランク画面が戻る)
 const SECTIONS = {
   players: { label: '選手', table: 'profiles', title: 'name', order: ['rank_order', true], noAdd: true, noDelete: true, fields: [
@@ -47,7 +48,7 @@ const SECTIONS = {
     { key: 'body', label: '内容(URLも貼れます)', type: 'textarea', required: true },
     { key: 'team_ids', label: '送り先(選ばないと全員)', type: 'teams', coachOnly: true },
     { key: 'pinned', label: 'ホームの一番上に固定する', type: 'bool', coachOnly: true }] },
-  events: { label: '予定', table: 'events', title: 'title', order: ['starts_on', true], add: ['coach'], icon: '📅', hint: '練習と大会・出欠', fab: '＋ 予定を追加', fields: [
+  events: { label: '予定', menu: '予定・お知らせ', menuHint: '練習と大会・出欠・掲示板', table: 'events', title: 'title', order: ['starts_on', true], add: ['coach'], icon: '📅', hint: '練習と大会・出欠', fab: '＋ 予定を追加', fields: [
     { key: 'title', label: '予定の名前', type: 'text', required: true },
     { key: 'kind', label: '種類', type: 'select', options: ['練習', '大会'] },
     { key: 'starts_on', label: '日付', type: 'date' },
@@ -107,7 +108,7 @@ const SECTIONS = {
     { key: 'tournament', label: '大会・試合名', type: 'text' },
     { key: 'no_ad', label: 'ノーアド方式(デュースから次の1本で決着)', type: 'bool' }] },
   account: { label: 'アカウント', custom: true, noAdd: true, coachOnly: true, icon: '🔑', hint: 'パスワードの設定' },
-  training: { label: 'トレーニング', custom: true, noAdd: true, icon: '🏋️', hint: '自主トレの記録・体力テスト' },
+  training: { label: 'トレーニング', custom: true, noAdd: true, icon: '🏋️', hint: '自主トレの記録' + (FITNESS_ENABLED ? '・体力テスト' : '') },
   training_options: { label: '自主トレのメニュー', table: 'training_options', title: 'label', order: ['id', true], noDelete: false, fields: [
     { key: 'label', label: '内容(例: 腹筋50回、ランニング20分)', type: 'text', required: true }] },
   quiz: { label: '問題づくり', table: 'quiz_questions', title: 'question', order: ['created_at', false], add: ['coach'], icon: '🧠', hint: 'テストの問題', coachOnly: true, fab: '＋ 問題を追加', fields: [
@@ -120,7 +121,8 @@ const SECTIONS = {
 };
 // ミーティングは、使っていないので隠している(2026-12-31)。true にすると、メニューとホームに戻る。記録の表は残してある
 const MEETINGS_ENABLED = false;
-const MENU = ['live', 'training', 'announcements', 'events', 'news', 'videos', 'notes', 'goals', ...(MEETINGS_ENABLED ? ['meetings'] : []), 'tests', 'account'];
+const HIDDEN = [...(MEETINGS_ENABLED ? [] : ['meetings']), ...(FITNESS_ENABLED ? [] : ['fitness'])]; // 前に開いた住所からも、入れないようにする画面
+const MENU = ['live', 'training', 'events', 'news', 'videos', 'notes', 'goals', ...(MEETINGS_ENABLED ? ['meetings'] : []), 'tests', 'account'];
 const TABS = [
   ['home', 'ホーム', 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10'],
   ['matches', '試合', 'M12 3a9 9 0 100 18 9 9 0 000-18zM4 8c4 1 6 4 6 8M20 16c-4-1-6-4-6-8'],
@@ -577,7 +579,7 @@ function playerCard(p, ms, sec, fit) {
     p.role === 'recorder' ? chip('記録係', 'ball') : null,
     p.team_id ? el('div', { class: 'muted', textContent: teamName(p.team_id) }) : null,
     mine.length ? el('button', { class: 'rec-link', type: 'button', onclick: () => showPlayerStats(p, mine), textContent: '戦績を見る ›' }) : el('div', { class: 'muted', textContent: '試合の記録なし' }),
-    p.role !== 'coach' ? el('button', { class: 'rec-link small', type: 'button', onclick: () => showPlayerFitness(p, myFit) },
+    FITNESS_ENABLED && p.role !== 'coach' ? el('button', { class: 'rec-link small', type: 'button', onclick: () => showPlayerFitness(p, myFit) },
       txt('体力テスト' + (myFit.length ? ` ${myFit.length}件` : '') + ' ›')) : null,
     p.bio ? el('div', { class: 'clamp', textContent: p.bio }) : null);
 }
@@ -936,7 +938,7 @@ async function viewLive(main) {
 }
 
 async function viewTraining(main) {
-  const [{ data: opts }, { data: logs }, { data: fit }] = await Promise.all([q('training_options', 'id', true), sb.from('training_logs').select('*'), q('fitness_records', 'taken_on', false)]);
+  const [{ data: opts }, { data: logs }, { data: fit }] = await Promise.all([q('training_options', 'id', true), sb.from('training_logs').select('*'), FITNESS_ENABLED ? q('fitness_records', 'taken_on', false) : { data: [] }]);
   const options = opts || [], rows = logs || [], today = todayJst();
   if (!isCoach()) {
     if (!options.length) main.append(empty('🏋️', 'まだメニューがありません。下から追加できます。'));
@@ -955,6 +957,7 @@ async function viewTraining(main) {
   }
   main.append(trainingAddBox());
   if (options.length) main.append(trainingRanking(rows, options));
+  if (!FITNESS_ENABLED) return;
   main.append(el('h2', { class: 'sec', textContent: '体力テスト' }));
   const fitRows = fit || [];
   if (fitRows.length) main.append(el('p', { class: 'muted', textContent: '各選手の最新の記録で、ランキングしています。選手のページからも、記録を見たり追加したりできます。' }), ...fitnessGroups(fitRows, SECTIONS.fitness));
@@ -1187,7 +1190,7 @@ function sourceLinks(list) {
 }
 
 async function viewPlayers(main, sec) {
-  const [{ data }, { data: fit }] = await Promise.all([q('matches', 'played_on', false), q('fitness_records', 'taken_on', false)]);
+  const [{ data }, { data: fit }] = await Promise.all([q('matches', 'played_on', false), FITNESS_ENABLED ? q('fitness_records', 'taken_on', false) : { data: [] }]);
   if (isCoach()) main.append(el('div', { class: 'actions', style: 'margin-top:8px;flex-wrap:wrap' },
     el('button', { class: 'btn ball', type: 'button', textContent: '＋ 選手を追加(コード発行)', onclick: () => openAddPlayer('player') }),
     el('button', { class: 'btn', type: 'button', textContent: '＋ コーチを追加', onclick: () => openAddPlayer('coach') })));
@@ -1223,11 +1226,15 @@ async function viewRanking(main) {
 
 function viewMenu(main) {
   main.append(el('div', { class: 'tiles' }, MENU.filter((k) => !SECTIONS[k].coachOnly || isCoach()).map((k, i) =>
-    el('a', { class: 'tile t' + (i % 7), href: '#' + k }, el('i', { textContent: SECTIONS[k].icon }), txt(SECTIONS[k].label), el('small', { textContent: SECTIONS[k].hint })))));
+    el('a', { class: 'tile t' + (i % 7), href: '#' + k }, el('i', { textContent: SECTIONS[k].icon }), txt(SECTIONS[k].menu || SECTIONS[k].label), el('small', { textContent: SECTIONS[k].menuHint || SECTIONS[k].hint })))));
 }
 
+// 予定とお知らせは、メニューでは1つ。画面の上で切り替える
+const eventsOrNotices = (key, unread) => el('div', { class: 'seg' }, [['events', '予定'], ['announcements', 'お知らせ' + (unread ? `(未読 ${unread})` : '')]].map(([k, label]) =>
+  el('a', { class: 'ghost' + (k === key ? ' on' : ''), href: '#' + k, ariaCurrent: k === key ? 'page' : null, textContent: label })));
 async function viewAnnouncements(main, sec) {
   const nt = await loadNotices();
+  main.append(eventsOrNotices('announcements', 0));
   if (!nt.list.length) { main.append(empty('📣', 'お知らせはまだありません。')); return; }
   nt.list.forEach((a) => main.append(noticeCard(a, nt.reads, nt.unread.has(a.id), sec)));
   markRead(nt, nt.list);
@@ -1235,7 +1242,8 @@ async function viewAnnouncements(main, sec) {
 
 // 予定: 月のカレンダー(練習と大会の点つき)。日を押すと、その日の予定と出欠が下に出る。「リスト」で全部の一覧に切り替え
 async function viewEvents(main, sec) {
-  const [{ data }, at] = await Promise.all([q('events', 'starts_on', true), sb.from('attendance').select('*')]);
+  const [{ data }, at, nt] = await Promise.all([q('events', 'starts_on', true), sb.from('attendance').select('*'), loadNotices()]);
+  main.append(eventsOrNotices('events', nt.unread.size));
   const rows = data || [], L = window.TeamLogic, today = todayJst();
   const cal = state.cal || (state.cal = { ym: today.slice(0, 7), day: today, list: false });
   if (cal.list !== true && cal.list !== 'sum' && cal.list !== 'courts') cal.list = false;
@@ -1404,11 +1412,11 @@ async function loadRefs() {
 }
 
 async function render() {
-  if (!MEETINGS_ENABLED && location.hash === '#meetings') { location.replace('#home'); return; } // 前に開いた住所からも、入れないようにする
+  if (HIDDEN.includes(location.hash.slice(1))) { location.replace('#home'); return; }
   const key = location.hash.slice(1) || 'home', token = ++state.token;
   // 別の画面に移るときは、新しい内容が届くまで、前の画面の中身を残さない(同じ画面の更新では、ちらつかせない)
   if (state.shown !== key) $('main').replaceChildren(el('p', { class: 'muted', textContent: '読み込み中…' }));
-  const sec = SECTIONS[key], tab = TABS.find((t) => t[0] === key)?.[0] || (MENU.includes(key) ? 'menu' : 'home');
+  const sec = SECTIONS[key], tab = TABS.find((t) => t[0] === key)?.[0] || (MENU.includes(key) || key === 'announcements' ? 'menu' : 'home');
   $('title').textContent = key === 'home' ? 'HOME' : key === 'menu' ? 'MENU' : key === 'ranking' ? 'RANKING' : sec?.label || '';
   $('navin').replaceChildren(...TABS.map(([id, label, d]) => {
     const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', '0 0 24 24'); const path = document.createElementNS(NS, 'path'); path.setAttribute('d', d); svg.append(path);
