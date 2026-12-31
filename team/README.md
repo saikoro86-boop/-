@@ -96,7 +96,8 @@
 ## 確かめたこと・まだ確かめていないこと
 
 確かめたこと:
-- `supabase/tests/rls.test.mjs`: 権限65項目。Supabase の土台を再現した PostgreSQL 互換のデータベースで `schema.sql` を動かし、「だれが何を見られる・書けるか」を確かめます(2回実行しても壊れないことも)。
+- `supabase/tests/rls.test.mjs`: 権限86項目。Supabase の土台を再現した PostgreSQL 互換のデータベースで `schema.sql` を動かし、「だれが何を見られる・書けるか」を確かめます(2回実行しても壊れないことも)。追加の依存(`@electric-sql/pglite`)が要るため、CI では自動実行されません。手で実行: `cd team/supabase/tests && npm i --no-save @electric-sql/pglite && node rls.test.mjs`。
+- `tests/logic.test.mjs`・`tests/assoc-pdf.test.mjs`(依存なし)は `npm run test:team`(ルートの `package.json`)で実行でき、CI(`.github/workflows/ci.yml`)にも組み込み済みです。
 - 個人コードの作り方(偏りなし・紛らわしい文字なし・重複なし)とハッシュ化は、動かして確かめました。
 - 画面は、iPhone SE と iPhone 13、ライトとダークで、見本を使って確かめました。
 

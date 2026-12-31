@@ -21,3 +21,4 @@ jobs:
           PUPPETEER_SKIP_DOWNLOAD: "true"
       - run: npm run typecheck
       - run: npm test
+      - run: npm run test:team

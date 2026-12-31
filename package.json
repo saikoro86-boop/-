@@ -15,7 +15,8 @@
     "bundle:local": "ts-node src/localbundle/build.ts",
     "bookmarklet": "ts-node src/bookmarklet/build.ts",
     "worker:build": "ts-node worker/build.ts",
-    "team:assoc-results": "node team/scripts/fetch-assoc-results.mjs"
+    "team:assoc-results": "node team/scripts/fetch-assoc-results.mjs",
+    "test:team": "node --test team/tests/*.test.mjs"
   },
   "license": "MIT",
   "engines": {
