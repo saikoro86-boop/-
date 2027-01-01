@@ -212,6 +212,12 @@
 
   // 日付が仮(メモに「日付は仮」とある)の試合か。仮の日付は画面に出さない
   function isTentativeDate(m) { return /日付は仮/.test((m && m.memo) || ''); }
+  // 管理者が表示・非表示を選べる画面。まとめた画面(予定・お知らせ/ノート・目標/テスト・問題づくり)は、片方の鍵だけで切り替える
+  const HIDEABLE = ['live', 'training', 'fitness', 'events', 'news', 'videos', 'notes', 'meetings', 'tests', 'checks']; // checks = ホームの「コーチのチェック」
+  const HIDDEN_DEFAULT = ['fitness', 'videos', 'meetings', 'tests', 'checks']; // 設定がまだないとき
+  const SAME_SCREEN = { announcements: 'events', goals: 'notes', quiz: 'tests' };
+  function cleanHidden(list) { return Array.isArray(list) ? HIDEABLE.filter((k) => list.includes(k)) : [...HIDDEN_DEFAULT]; }
+  function isHidden(hidden, key) { return hidden.includes(SAME_SCREEN[key] || key) || (key === 'fitness' && hidden.includes('training')); }
   // 協会サイトの自動取り込みで、相手の名前がまだ入っていない試合か(仮の言葉が入っている)
   function needsOpponent(m) { return !!m && m.source === 'assoc' && (!m.opponent || /確認してください/.test(m.opponent)); }
   // 「vs 相手(学校)」の文。名前がないときは学校だけを出す(学校もなければ「相手の記録なし」)
@@ -423,7 +429,7 @@
     return Object.fromEntries([...found].map(([id, x]) => [id, x.l]));
   }
 
-  const api = { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, needsOpponent, opponentText, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, RESULTS, MATCH_TYPES, FORMATS, SLOTS, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay, currentServer, livePointPatch, closeSetPatch, undoStack, withUndo, SHOTS, SHOTS_MAX, SHOT_LEN, cleanShots, shotChoices, pointLabel, pointStats, serveStats, attachLive };
+  const api = { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, needsOpponent, opponentText, HIDEABLE, HIDDEN_DEFAULT, cleanHidden, isHidden, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, RESULTS, MATCH_TYPES, FORMATS, SLOTS, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay, currentServer, livePointPatch, closeSetPatch, undoStack, withUndo, SHOTS, SHOTS_MAX, SHOT_LEN, cleanShots, shotChoices, pointLabel, pointStats, serveStats, attachLive };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TeamLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

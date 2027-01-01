@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-const { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay, currentServer, livePointPatch, closeSetPatch, pointLabel, pointStats, SHOTS, cleanShots, shotChoices, serveStats, attachLive, undoStack, withUndo, needsOpponent, opponentText } = createRequire(import.meta.url)('../web/logic.js');
+const { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay, currentServer, livePointPatch, closeSetPatch, pointLabel, pointStats, SHOTS, cleanShots, shotChoices, serveStats, attachLive, undoStack, withUndo, needsOpponent, opponentText, HIDDEN_DEFAULT, cleanHidden, isHidden } = createRequire(import.meta.url)('../web/logic.js');
 
 test('スコアの表記を半角にそろえる', () => {
   assert.equal(normalizeScore('６－４、３ー６  7-5'), '6-4, 3-6 7-5');
@@ -417,4 +417,20 @@ test('自動取り込みで、相手がまだ入っていない試合だけを�
   assert.equal(needsOpponent({ source: 'assoc', opponent: '(対戦相手を確認してください)' }), true);
   assert.equal(needsOpponent({ source: 'assoc', opponent: '有岡' }), false);
   assert.equal(needsOpponent({ source: null, opponent: null }), false);
+});
+
+test('隠す画面: 設定がないときは最初の状態。知らない名前は捨てる', () => {
+  assert.deepEqual(cleanHidden(null), HIDDEN_DEFAULT);
+  assert.deepEqual(cleanHidden(undefined), HIDDEN_DEFAULT);
+  assert.deepEqual(cleanHidden([]), []); // 全部出す
+  assert.deepEqual(cleanHidden(['tests', 'home', 'account', 'x']), ['tests']); // ホームやアカウントは隠せない
+});
+
+test('隠す画面: まとめた画面は、一緒に隠れる', () => {
+  assert.equal(isHidden(['events'], 'announcements'), true);
+  assert.equal(isHidden(['notes'], 'goals'), true);
+  assert.equal(isHidden(['tests'], 'quiz'), true);
+  assert.equal(isHidden(['training'], 'fitness'), true);
+  assert.equal(isHidden(['fitness'], 'training'), false);
+  assert.equal(isHidden(['videos'], 'home'), false);
 });

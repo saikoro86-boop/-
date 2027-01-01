@@ -77,6 +77,10 @@ begin
      is distinct from (old.role, old.team_id, old.rank_label, old.rank_order, old.active) then
     raise exception '役割・チーム・ランク・在籍は監督だけが変更できます';
   end if;
+  -- 管理者の印は、画面からはだれも変えられない(自分に付けて、管理者になれないように)。変えるのは SQL だけ
+  if auth.uid() is not null and new.is_director is distinct from old.is_director then
+    raise exception '管理者の印は、画面からは変更できません';
+  end if;
   return new;
 end $$;
 drop trigger if exists profiles_guard_trg on profiles;
@@ -533,3 +537,22 @@ create policy live_settings_insert on live_settings for insert to authenticated 
 drop policy if exists live_settings_update on live_settings;
 create policy live_settings_update on live_settings for update to authenticated using (is_coach()) with check (is_coach());
 grant select, insert, update on public.live_settings to authenticated;
+
+-- ===== メニューの表示・非表示: 変えられるのは管理者(is_director。森下)だけ。読むのは全員 =====
+-- いつも1行だけ(id = 1)。行がなければ、画面は最初の状態(logic.js の HIDDEN_DEFAULT)を使う。隠すだけで、記録は消さない
+create or replace function is_director() returns boolean
+language sql security definer set search_path = public stable as $$
+  select exists (select 1 from profiles where id = auth.uid() and role = 'coach' and is_director and active);
+$$;
+create table if not exists app_settings (
+  id smallint primary key default 1 check (id = 1),
+  hidden text[] not null check (cardinality(hidden) <= 20) -- 隠す画面の名前(app.js の SECTIONS の鍵)
+);
+alter table app_settings enable row level security;
+drop policy if exists app_settings_read on app_settings;
+create policy app_settings_read on app_settings for select to authenticated using (true);
+drop policy if exists app_settings_insert on app_settings;
+create policy app_settings_insert on app_settings for insert to authenticated with check (is_director());
+drop policy if exists app_settings_update on app_settings;
+create policy app_settings_update on app_settings for update to authenticated using (is_director()) with check (is_director());
+grant select, insert, update on public.app_settings to authenticated;
