@@ -265,7 +265,7 @@ h1, header .ghost { white-space: nowrap; } header .ghost { flex: none; }
 .pick { min-height: 36px; max-width: 46%; border: 1px solid var(--line); border-radius: 18px; padding: 4px 12px; background: var(--card); color: var(--text); font: 700 14px var(--font-b); }
 details.tour { margin-top: 10px; border-top: 1px solid var(--line); }
 details.tour > summary { min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; font-weight: 800; font-size: 14px; list-style-position: inside; }
-details.tour .tn { min-width: 0; overflow-wrap: anywhere; } details.tour .tr { flex: none; color: var(--sub); font-size: 13px; }
+details.tour .tn { min-width: 0; overflow-wrap: anywhere; }
 .stat-row { display: block; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; }
 .rec-link { display: block; text-decoration: none; color: inherit; min-height: 36px; } .rec-link i { display: block; }
 .rec-link.small { border: 0; background: none; padding: 0; text-align: left; cursor: pointer; font-size: 13px; font-weight: 700; color: var(--sub); min-height: 32px; margin-top: 2px; }
