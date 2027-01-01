@@ -20,6 +20,7 @@ const RANK_ENABLED = false; // 「ランク」の仕組みを使うかどうか�
 const SECTIONS = {
   players: { label: '選手', table: 'profiles', title: 'name', order: ['rank_order', true], noAdd: true, noDelete: true, fields: [
     { key: 'name', label: '名前', type: 'text', required: true },
+    { key: 'kana', label: 'ふりがな(あいうえお順に並べるため)', type: 'text', coachOnly: true },
     { key: 'full_name', label: 'フルネーム(大会結果の自動取り込みで、PDFの名前と正確に照合するために使う。未入力でもよい)', type: 'text', coachOnly: true },
     { key: 'bio', label: '自己紹介・プレースタイル', type: 'textarea' },
     { key: 'avatar_path', label: 'アイコン写真(好きな写真でOK)', type: 'file', accept: 'image/*' },
@@ -406,7 +407,7 @@ const saveDraft = (rows) => { try { localStorage.setItem(DRAFT_KEY, JSON.stringi
 const clearDraft = () => { try { localStorage.removeItem(DRAFT_KEY); } catch (_) { /* 何もしない */ } };
 
 function openBatchMatches() {
-  const L = window.TeamLogic, ps = members().slice().sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+  const L = window.TeamLogic, ps = members();
   const rows = loadDraft() || [L.blankMatchRow(todayJst())];
   const list = el('div'), msg = el('p', { class: 'msg' }), saveBtn = el('button', { class: 'btn ball', type: 'button' });
   const touch = () => { saveDraft(rows); saveBtn.textContent = `保存(${rows.length}件)`; };
@@ -1146,7 +1147,7 @@ async function viewMatches(main, sec) {
     sb.from('live_matches').select('*').eq('status', 'finished')]);
   const liveOf = window.TeamLogic.attachLive(all, lives); // 会場でつけたライブスコアの、ポイントの内訳
   // 絞り込み: 全員 / 自分(コーチ以外) / 選手1人。選手が退部などで消えていたら、全員に戻す
-  const ps = members().slice().sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+  const ps = members();
   if (state.filter !== 'all' && state.filter !== 'mine' && !ps.some((p) => p.id === state.filter)) state.filter = 'all';
   const pick = el('select', { class: 'pick', 'aria-label': '選手で絞り込む', onchange: (e) => { state.filter = e.target.value; draw(); } },
     el('option', { value: 'all', textContent: '全員' }),
@@ -1234,7 +1235,7 @@ async function viewPlayers(main, sec) {
     el('button', { class: 'btn ball', type: 'button', textContent: '＋ 選手を追加(コード発行)', onclick: () => openAddPlayer('player') }),
     el('button', { class: 'btn', type: 'button', textContent: '＋ コーチを追加', onclick: () => openAddPlayer('coach') })));
   const played = (data || []).filter((x) => !x.pending); // 確認待ちは、戦績に数えない
-  const list = members().sort((a, b) => (a.rank_order ?? 1e9) - (b.rank_order ?? 1e9));
+  const list = members(); // 学年(チーム)ごとに、あいうえお順
   const groups = state.teams.map((t) => [t.name, list.filter((p) => p.team_id === t.id)]);
   const rest = list.filter((p) => !state.teams.some((t) => t.id === p.team_id));
   if (rest.length) groups.push(['チーム未設定', rest]);
@@ -1466,7 +1467,8 @@ function viewAccount(main) {
 // ---------- 全体 ----------
 async function loadRefs() {
   const [p, t, h] = await Promise.all([sb.from('profiles').select('*'), sb.from('teams').select('*').order('id'), sb.from('app_settings').select('hidden').eq('id', 1)]); // 作った順(2年→1年の順で作ったので、2年が上に出る)
-  state.players = p.data || []; state.teams = t.data || [];
+  state.players = window.TeamLogic.sortByKana(p.data); // どの画面でも、選手はあいうえお順
+   state.teams = t.data || [];
   state.me = state.players.find((x) => x.id === state.session.user.id) || null;
   if (!h.error) state.hidden = window.TeamLogic.cleanHidden(h.data?.[0]?.hidden); // 読めないときは、今の状態のまま
 }

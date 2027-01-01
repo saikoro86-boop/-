@@ -24,6 +24,8 @@ create table if not exists profiles (
 alter table profiles add column if not exists is_director boolean not null default false; -- 監督(森下)の目印。コーチが複数いても、他のコーチのコードを発行・再発行できるのは本人と監督だけ
 -- 協会の結果PDFの名前と正確に照合するための、選手のフルネーム(下の名前つき)。未入力なら、名字だけの緩い照合になる
 alter table profiles add column if not exists full_name text;
+-- ふりがな。選手をあいうえお順に並べるためだけに使う(漢字のままでは、読みの順に並ばない)
+alter table profiles add column if not exists kana text;
 
 -- 個人コードのハッシュ。画面(anon/authenticated)からは一切読めない(方針なし = 拒否)。サーバー側の処理だけが触る。
 create table if not exists login_codes (

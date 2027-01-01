@@ -210,6 +210,14 @@
     return out.sort((a, b) => (a.latest === b.latest ? a.name.localeCompare(b.name, 'ja') : a.latest < b.latest ? 1 : -1));
   }
 
+  // あいうえお順に並べる。ふりがながない人は、名前の字のまま後ろに置く(漢字の順は読みの順と合わないため)
+  function sortByKana(people) {
+    const key = (p) => String(p.kana || '').normalize('NFKC').trim().replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
+    return (people || []).slice().sort((a, b) => {
+      const x = key(a), y = key(b);
+      return !x !== !y ? (x ? -1 : 1) : (x || String(a.name)).localeCompare(y || String(b.name), 'ja');
+    });
+  }
   // 日付が仮(メモに「日付は仮」とある)の試合か。仮の日付は画面に出さない
   function isTentativeDate(m) { return /日付は仮/.test((m && m.memo) || ''); }
   // 管理者が表示・非表示を選べる画面。まとめた画面(予定・お知らせ/ノート・目標/テスト・問題づくり)は、片方の鍵だけで切り替える
@@ -429,7 +437,7 @@
     return Object.fromEntries([...found].map(([id, x]) => [id, x.l]));
   }
 
-  const api = { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, needsOpponent, opponentText, HIDEABLE, HIDDEN_DEFAULT, cleanHidden, isHidden, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, RESULTS, MATCH_TYPES, FORMATS, SLOTS, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay, currentServer, livePointPatch, closeSetPatch, undoStack, withUndo, SHOTS, SHOTS_MAX, SHOT_LEN, cleanShots, shotChoices, pointLabel, pointStats, serveStats, attachLive };
+  const api = { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, sortByKana, needsOpponent, opponentText, HIDEABLE, HIDDEN_DEFAULT, cleanHidden, isHidden, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, RESULTS, MATCH_TYPES, FORMATS, SLOTS, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay, currentServer, livePointPatch, closeSetPatch, undoStack, withUndo, SHOTS, SHOTS_MAX, SHOT_LEN, cleanShots, shotChoices, pointLabel, pointStats, serveStats, attachLive };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TeamLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

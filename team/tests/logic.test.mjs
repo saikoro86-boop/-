@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-const { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay, currentServer, livePointPatch, closeSetPatch, pointLabel, pointStats, SHOTS, cleanShots, shotChoices, serveStats, attachLive, undoStack, withUndo, needsOpponent, opponentText, HIDDEN_DEFAULT, cleanHidden, isHidden } = createRequire(import.meta.url)('../web/logic.js');
+const { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, sortByKana, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay, currentServer, livePointPatch, closeSetPatch, pointLabel, pointStats, SHOTS, cleanShots, shotChoices, serveStats, attachLive, undoStack, withUndo, needsOpponent, opponentText, HIDDEN_DEFAULT, cleanHidden, isHidden } = createRequire(import.meta.url)('../web/logic.js');
 
 test('スコアの表記を半角にそろえる', () => {
   assert.equal(normalizeScore('６－４、３ー６  7-5'), '6-4, 3-6 7-5');
@@ -433,4 +433,10 @@ test('隠す画面: まとめた画面は、一緒に隠れる', () => {
   assert.equal(isHidden(['training'], 'fitness'), true);
   assert.equal(isHidden(['fitness'], 'training'), false);
   assert.equal(isHidden(['videos'], 'home'), false);
+});
+
+test('選手は、ふりがなのあいうえお順。カタカナも同じに扱い、ふりがながない人は後ろ', () => {
+  const list = [{ name: '山﨑' , kana: 'やまさき' }, { name: '新人' }, { name: '沢井', kana: 'さわい' }, { name: '八神', kana: 'ヤガミ' }, { name: '佐和', kana: 'さわ' }, { name: '岸田', kana: ' きしだ' }];
+  assert.deepEqual(sortByKana(list).map((p) => p.name), ['岸田', '佐和', '沢井', '八神', '山﨑', '新人']);
+  assert.deepEqual(sortByKana(null), []);
 });
