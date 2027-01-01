@@ -190,6 +190,11 @@ t('選手・記録係は、ショットの種類を変えられない', (await a
 t('ショットの種類は、全員が読める', (await as('a1', `select shots from live_settings`)).rows[0]?.shots.join() === 'フォア,ロブ' && (await as('rec', `select shots from live_settings`)).rows.length === 1);
 t('ショットの種類を、空にはできない・2行目は作れない', !(await saveShots('coach', [])).ok && !(await as('coach', `insert into live_settings (id, shots) values (2, '{x}')`)).ok);
 
+// --- ライブスコアの記録者 ---
+t('試合を始めた人が、記録者になる', (await as('rec', `insert into live_matches (opponent, recorder) values ('記録者テスト', '手伝いの人') returning recorder_id`)).rows[0]?.recorder_id === ids.rec);
+t('コーチは、記録を引き継げる', (await as('coach', `update live_matches set recorder_id = auth.uid(), recorder = 'コーチ' where opponent = '記録者テスト'`)).n === 1);
+t('選手は、記録を引き継げない', (await as('a1', `update live_matches set recorder_id = auth.uid() where opponent = '記録者テスト'`)).n === 0);
+
 // --- メニューの表示・非表示(管理者だけ) ---
 {
   const hide = (who, list) => as(who, `insert into app_settings (id, hidden) values (1, $1) on conflict (id) do update set hidden = excluded.hidden`, [list]);

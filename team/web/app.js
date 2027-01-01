@@ -99,6 +99,7 @@ const SECTIONS = {
     { key: 'unit', label: '単位(秒、回、cmなど)', type: 'text' },
     { key: 'memo', label: 'メモ', type: 'textarea' }] },
   live: { label: 'ライブスコア', custom: true, table: 'live_matches', title: 'opponent', add: ['coach', 'recorder'], icon: '🔴', hint: '大会会場で、その場のスコア', fab: '＋ 試合を始める', fields: [
+    { key: 'recorder', label: '記録者', type: 'text', defaultMe: true },
     { key: 'match_type', label: '種別', type: 'select', options: ['シングルス', 'ダブルス'], noBlank: true },
     { key: 'player_id', label: '選手', type: 'player', required: true },
     { key: 'partner_id', label: 'ペア(ダブルスのとき)', type: 'player' },
@@ -300,6 +301,7 @@ function openSheet(sec, row, presets) {
     if (f.type !== 'file' && row && row[f.key] != null) input.value = row[f.key];
     else if (!row && presets && presets[f.key] != null) input.value = presets[f.key]; // 選手のページから開いたときなど、あらかじめ選手を決めておく
     else if (!row && f.type === 'player' && f.key !== 'partner_id' && state.me && !isCoach()) input.value = state.me.id; // コーチは、自分では出ないので、空から選ぶ
+    else if (!row && f.defaultMe) input.value = state.me?.name || '';
     else if (!row && f.type === 'date') input.value = todayJst();
     else if (!row && f.type === 'month') input.value = todayJst().slice(0, 7);
     input.required = !!f.required; input.id = 'f-' + f.key; inputs[f.key] = input;
@@ -871,13 +873,25 @@ function undoBtn(m) {
 }
 // 名前・大会などを、あとから直す。点数には触らず、更新時刻も変えないので、付けている途中でも「前に戻る」はそのまま使える
 const editLiveBtn = (m) => el('button', { class: 'ghost', type: 'button', textContent: m.opponent ? '名前などを直す' : '相手の名前を入れる', onclick: () => openSheet(SECTIONS.live, m) });
+// 自分が記録している試合か。何人かで別々の試合をつけるとき、ほかの人の試合を押し間違えないように、点を入れるボタンは自分の試合にだけ出す
+const isMyLive = (m) => (m.recorder_id || m.created_by) === state.me.id;
+const recorderName = (m) => m.recorder || playerOf(m.recorder_id || m.created_by)?.name || '';
+// 記録を引き継ぐ(点数と更新時刻には触らない)
+async function takeLive(m) {
+  const now = recorderName(m);
+  if (!confirm(`${now ? `今の記録者は「${now}」です。` : ''}自分が記録しますか?`)) return;
+  const { error } = await sb.from('live_matches').update({ recorder_id: state.me.id, recorder: state.me.name }).eq('id', m.id);
+  if (error) state.flash = '交代できませんでした。電波を確かめて、もう一度押してください';
+  render();
+}
 function liveCard(m, canEditLive) {
   const L = window.TeamLogic, playing = m.status === 'in_progress', us = liveName(m, 'us'), them = liveName(m, 'them');
   const where = [m.tournament, m.slot, m.opponent_school && `対 ${m.opponent_school}`].filter(Boolean).join(' ・ ');
-  const card = el('div', { class: 'card live' + (playing ? '' : ' done') },
+  const card = el('div', { class: 'card live' + (playing ? canEditLive && !isMyLive(m) ? ' other' : '' : ' done') },
     el('span', { class: 'badge live-badge', textContent: playing ? '●' : m.winner === 'us' ? '勝' : '負' }),
     where ? el('div', { class: 'muted', textContent: where }) : null,
     playing ? null : el('h3', { textContent: `${us} vs ${them}` }),
+    playing && recorderName(m) ? el('div', { class: 'muted', textContent: `記録: ${recorderName(m)}` }) : null,
     el('div', { class: 'live-sets', textContent: liveScoreLine(m) }));
   if (playing) {
     const pts = L.pointDisplay({ us: m.pts_us, them: m.pts_them, tiebreak: m.tiebreak }), sv = L.currentServer(m), last = (m.points || []).at(-1);
@@ -885,7 +899,8 @@ function liveCard(m, canEditLive) {
       el('span', { class: 'live-name' }, txt(name), sv === side ? el('span', { class: 'chip ball', textContent: canEditLive && isSecond(m) ? '🎾 2nd' : '🎾 サーブ' }) : null), el('b', { textContent: pts[side] }));
     card.append(el('div', { class: 'live-points' }, row('us', us), row('them', them)));
     if (last && L.pointLabel(last)) card.append(el('p', { class: 'muted', textContent: `直前: ${liveName(m, last.how === 'error' || last.how === 'df' ? (last.w === 'us' ? 'them' : 'us') : last.w)}の${L.pointLabel(last)}` }));
-    if (canEditLive) {
+    if (canEditLive && !isMyLive(m)) card.append(el('div', { class: 'actions' }, el('button', { class: 'ghost', type: 'button', textContent: 'この試合を自分が記録する', onclick: () => takeLive(m) })));
+    else if (canEditLive) {
       const tb = el('input', { type: 'checkbox', checked: !!m.tiebreak });
       tb.addEventListener('change', () => saveLive(m, { pts_us: 0, pts_them: 0, tiebreak: tb.checked }));
       const ghost = (textContent, onclick) => el('button', { class: 'ghost', type: 'button', textContent, onclick });
@@ -955,7 +970,9 @@ async function viewLive(main) {
     sb.from('live_matches').select('*').order('status', { ascending: false }).order('created_at', { ascending: false }),
     sb.from('live_settings').select('shots').eq('id', 1)]);
   if (!setting.error) state.liveShots = setting.data?.[0]?.shots || null; // 読めないときは、前に読んだもの(なければ最初の状態)を使う
-  const rows = data || [], canEditLive = isCoach() || role() === 'recorder';
+  const canEditLive = isCoach() || role() === 'recorder';
+  // 自分が記録している試合を、いつも一番上に。ほかの人が試合を始めても、ボタンの位置がずれない
+  const rank = (m) => (m.status !== 'in_progress' ? 2 : canEditLive && isMyLive(m) ? 0 : 1), rows = (data || []).sort((a, b) => rank(a) - rank(b));
   main.append(el('p', { class: 'muted', textContent: 'コーチ・記録係が入力し、全員が見られます(10秒おきに更新)。' }));
   if (isCoach()) main.append(el('button', { class: 'ghost live-set', type: 'button', textContent: '⚙ ショットの種類', onclick: openLiveSettings }));
   if (error) main.append(empty('📶', '読み込めませんでした。自動で、もう一度読み込みます。'));
