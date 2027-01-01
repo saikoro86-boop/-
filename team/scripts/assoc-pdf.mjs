@@ -4,25 +4,35 @@
 // ただの文章として読む(pdf-parse の既定の動き)と、対戦相手やスコアを取り違えやすい。
 // そこで pdf-parse の pagerender を使い、文字ごとの位置(x, y)を取り出してから読む。
 //
-// 対戦相手・スコアは、予選リーグ(総当たり表)と本選トーナメント(勝ち上がり表)で表の形が違い、
-// しかも総当たり表は見出し行が実際のデータの途中に挟まることがあって、確実な読み取りができない
-// (詳しくは、このファイルの調査の記録を参照)。間違った相手・スコアを記録してしまう方が、
-// 空欄のままより悪いので、今はまだ自動では埋めない。選手の名前がどの大会・どのリーグに
-// 出ているかまでは特定し、コーチが確認しやすいようにする。
+// ここでは文字の取り出しと、名前・大会名を探すところまで。対戦相手とスコアを読むのは assoc-read.mjs。
 import pdfParse from 'pdf-parse';
 
-/** @typedef {{ str: string, x: number, y: number }} PdfItem */
+/** @typedef {{ str: string, x: number, y: number, w?: number, page?: number }} PdfItem */
 
 /** PDFから、文字と位置(x, y)の一覧を取り出す */
-export async function extractPdfItems(buf) {
+export async function extractPdfItems(buf) { return (await readPdf(buf)).items; }
+
+// PDFの「D:20261221164507+09'00'」を、日本時間の日付(YYYY-MM-DD)にする。読めなければ null
+export function pdfDate(s) {
+  const m = String(s ?? '').match(/^D:(\d{4})(\d\d)(\d\d)(\d\d)?(\d\d)?(\d\d)?(?:([+-])(\d\d)|Z)?/);
+  if (!m) return null;
+  const offset = m[7] ? Number(`${m[7]}${m[8]}`) : 0;
+  const t = Date.UTC(m[1], m[2] - 1, m[3], (m[4] ?? 0) - offset + 9, m[5] ?? 0);
+  return Number.isNaN(t) ? null : new Date(t).toISOString().slice(0, 10);
+}
+
+/** PDFから、文字の一覧と、作られた日(日本時間。分からなければ null)を取り出す */
+export async function readPdf(buf) {
   const items = [];
+  let page = 0;
   const pagerender = async (pageData) => {
+    const no = page++;
     const tc = await pageData.getTextContent();
-    for (const it of tc.items) items.push({ str: it.str, x: it.transform[4], y: it.transform[5] });
+    for (const it of tc.items) items.push({ str: it.str, x: it.transform[4], y: it.transform[5], w: it.width, page: no });
     return '';
   };
-  await pdfParse(buf, { pagerender });
-  return items;
+  const { info } = await pdfParse(buf, { pagerender });
+  return { items, date: pdfDate(info?.CreationDate) ?? pdfDate(info?.ModDate) };
 }
 
 /** 大会名の見出し(「○○大会2026 第○戦【グレード○】予選リーグ」のような文字)を探す */
@@ -61,7 +71,7 @@ function mentionsOf(items, matches) {
 
 /**
  * 選手のフルネームが出てくる場所を探し、近くの大会名・リーグ名を添えて返す(重複は除く)。
- * 見つからなければ空配列。対戦相手・スコアはここでは返さない(上の説明の通り)
+ * 見つからなければ空配列
  */
 export function findPlayerMentions(items, fullName) {
   return mentionsOf(items, (str) => str === fullName);

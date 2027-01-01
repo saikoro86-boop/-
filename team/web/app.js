@@ -1093,7 +1093,7 @@ async function viewHome(main) {
   const [m, e, mt, n, nt, at, vd, nts, gls] = await Promise.all([q('matches', 'played_on', false), q('events', 'starts_on', true), !hidden('meetings') ? q('meetings', 'held_on', false) : none, q('news', 'created_at', false),
     loadNotices(), sb.from('attendance').select('*'), q('videos', 'created_at', false),
     isCoach() ? q('notes', 'created_at', false) : none, isCoach() ? q('goals', 'month', false) : none]);
-  const matches = m.data || [], today = todayJst();
+  const allMatches = m.data || [], matches = allMatches.filter((x) => !x.pending), today = todayJst(); // 確認待ちは、まだ試合の記録ではない
   if (nt.list.length && !hidden('announcements')) {
     main.append(el('h2', { class: 'sec' }, txt('お知らせ'), el('a', { href: '#announcements', textContent: 'すべて →' })));
     const shown = nt.list.slice(0, 2);
@@ -1101,7 +1101,7 @@ async function viewHome(main) {
     markRead(nt, shown);
   }
   if (isCoach() && !hidden('checks')) main.append(el('h2', { class: 'sec', textContent: 'コーチのチェック' }), coachChecks(hidden('announcements') ? { ...nt, list: [] } : nt, at.data || [], (hidden('events') ? [] : e.data || []).filter(visibleTo), nts.data || [], gls.data || [], matches));
-  const pending = isCoach() ? [['news', 'ニュース', n.data], ['videos', '動画', vd.data]].filter(([k]) => !hidden(k)).map(([k, l, d]) => [k, l, (d || []).filter((x) => !x.approved).length]).filter((x) => x[2]) : [];
+  const pending = isCoach() ? [['matches', '試合', allMatches.filter((x) => x.pending).map(() => ({ approved: false }))], ['news', 'ニュース', n.data], ['videos', '動画', vd.data]].filter(([k]) => !hidden(k)).map(([k, l, d]) => [k, l, (d || []).filter((x) => !x.approved).length]).filter((x) => x[2]) : [];
   if (pending.length) main.append(el('div', { class: 'card' }, el('b', { textContent: '承認待ちがあります' }), el('div', {}, pending.map(([k, l, c]) => el('a', { class: 'chip new', href: '#' + k, textContent: `${l} ${c}件` })))));
   const upcoming = (hidden('events') ? [] : e.data || []).filter((x) => x.starts_on && x.starts_on >= today);
   const next = upcoming.find((x) => isCoach() || !x.team_ids?.length || x.team_ids.includes(state.me.team_id)) || upcoming[0]; // 自分が対象の予定を優先
@@ -1122,7 +1122,7 @@ async function viewHome(main) {
 
 async function viewMatches(main, sec) {
   const { data } = await q('matches', 'played_on', false);
-  const all = data || [];
+  const all = (data || []).filter((x) => !x.pending), waiting = (data || []).filter((x) => x.pending);
   const [{ data: srcs }, { data: lives }] = await Promise.all([
     sb.from('result_sources').select('tournament, title, url, file_path').order('id'),
     sb.from('live_matches').select('*').eq('status', 'finished')]);
@@ -1146,7 +1146,7 @@ async function viewMatches(main, sec) {
     canAdd(sec) ? el('button', { class: 'pill', type: 'button', style: 'margin-left:auto', textContent: '📋 まとめて記録', onclick: () => openBatchMatches() }) : null,
     canAdd(sec) ? el('button', { class: 'pill', type: 'button', textContent: '📥 シートから取り込み', onclick: openImportMatches }) : null,
     assocBtn, assocMsg),
-    el('div', { style: 'margin-top:10px' }, search), list);
+    el('div', { style: 'margin-top:10px' }, search), waiting.length ? waitingBox(waiting, sec) : null, list);
 
   // 絞り込み・検索(ネットには繋がず、手元のデータの中だけで探す。検索欄の文字を打つたびに、ここだけ描き直す)
   function draw() {
@@ -1175,6 +1175,19 @@ async function viewMatches(main, sec) {
   }
   draw();
 }
+// 確認待ち(協会の結果の自動取り込み)を、一覧の上にまとめて出す。相手と結果が入っている分は、一度に承認できる
+function waitingBox(list, sec) {
+  const ready = list.filter((m) => !window.TeamLogic.needsOpponent(m));
+  return el('div', {}, el('h2', { class: 'sec', textContent: `確認待ち ${list.length}件` }),
+    ready.length > 1 ? el('button', { class: 'btn ball', type: 'button', textContent: `✓ 結果が入っている${ready.length}件をまとめて承認`, onclick: async (e) => {
+      if (!confirm(`${ready.length}件を承認して、全員に表示しますか?`)) return;
+      e.target.disabled = true;
+      const { error } = await sb.from('matches').update({ pending: false }).in('id', ready.map((m) => m.id));
+      if (error) { e.target.disabled = false; alert('承認できませんでした。もう一度試してください。'); return; }
+      render();
+    } }) : null,
+    list.map((m) => matchCard(m, sec)));
+}
 // 「大会結果を読み込む」ボタン。GitHub Actions のワークフローを呼び出すだけで、
 // 実際の取得・下書きの保存には数分かかる(終わったら、このページを開き直すと下書きが見える)
 async function runAssocResults(btn, msg) {
@@ -1202,6 +1215,7 @@ async function viewPlayers(main, sec) {
   if (isCoach()) main.append(el('div', { class: 'actions', style: 'margin-top:8px;flex-wrap:wrap' },
     el('button', { class: 'btn ball', type: 'button', textContent: '＋ 選手を追加(コード発行)', onclick: () => openAddPlayer('player') }),
     el('button', { class: 'btn', type: 'button', textContent: '＋ コーチを追加', onclick: () => openAddPlayer('coach') })));
+  const played = (data || []).filter((x) => !x.pending); // 確認待ちは、戦績に数えない
   const list = members().sort((a, b) => (a.rank_order ?? 1e9) - (b.rank_order ?? 1e9));
   const groups = state.teams.map((t) => [t.name, list.filter((p) => p.team_id === t.id)]);
   const rest = list.filter((p) => !state.teams.some((t) => t.id === p.team_id));
@@ -1210,7 +1224,7 @@ async function viewPlayers(main, sec) {
   if (isCoach() && coaches.length) groups.unshift(['コーチ', coaches]);
   const gone = state.players.filter((p) => p.role !== 'coach' && p.active === false);
   if (isCoach() && gone.length) groups.push(['退部した選手(コーチだけに表示)', gone]);
-  for (const [name, ps] of groups) if (ps.length) main.append(el('h2', { class: 'sec', textContent: name }), el('div', { class: 'grid' }, ps.map((p) => playerCard(p, data || [], sec, fit || []))));
+  for (const [name, ps] of groups) if (ps.length) main.append(el('h2', { class: 'sec', textContent: name }), el('div', { class: 'grid' }, ps.map((p) => playerCard(p, played, sec, fit || []))));
 }
 
 async function viewRanking(main) {
