@@ -1,9 +1,11 @@
 // 奈良県テニス協会(nara-tennis.com)のジュニア大会結果ページを見に行き、
 // 新しく出た「結果」PDFの中にチームの選手の名前があれば、試合記録の下書き(pending)として保存する。
+// 相手とスコアまで読めた分は入れておき、読み切れない表は「読めなかった」とPDFへのリンクだけを出す(assoc-plan.mjs)。
 // コーチが「試合」ページで確認・承認するまで、選手には見えない(matches_read のRLSで隠れる)。
 // コーチがアプリから手動で実行する(GitHub Actions の workflow_dispatch)。サイトへの負荷を抑えるため、PDFの取得は1秒間隔。
 import { createClient } from '@supabase/supabase-js';
-import { circuitKey, extractPdfItems, findPlayerMentions, findPlayerMentionsBySurname } from './assoc-pdf.mjs';
+import { readPdf } from './assoc-pdf.mjs';
+import { planDrafts } from './assoc-plan.mjs';
 
 const SUPABASE_URL = 'https://papupnebwllcneknuqdh.supabase.co'; // anon キーと同じく秘密ではない
 const SERVICE_KEY = process.env.TEAM_SUPABASE_SERVICE_ROLE_KEY;
@@ -54,49 +56,36 @@ async function main() {
   if (perr) throw perr;
   const roster = (players || []).filter((p) => (p.name || '').trim());
 
-  // すでに試合記録があるサーキット大会は、下書きを作らない(同じ試合が2つ並ぶため)
-  const { data: have, error: herr } = await sb.from('matches').select('player_id, tournament').ilike('tournament', '%サーキット%');
-  if (herr) throw herr;
-  const recorded = new Set((have || []).map((m) => `${m.player_id}|${circuitKey(m.tournament)}`));
+  // すでに入っている試合は出さないように、今ある記録と比べる。1000件を超えても抜けないよう、分けて読む
+  const existing = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await sb.from('matches').select('player_id, partner_id, played_on, tournament, opponent, score')
+      .or('practice.is.null,practice.eq.false').order('id').range(from, from + 999);
+    if (error) throw error;
+    existing.push(...data);
+    if (data.length < 1000) break;
+  }
+  const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
 
   let drafted = 0;
   for (const url of fresh) {
     try {
       const buf = Buffer.from(await (await fetchOk(url)).arrayBuffer());
-      const items = await extractPdfItems(buf);
-      for (const p of roster) {
-        const full = (p.full_name || '').trim();
-        // フルネーム(profiles.full_name)が登録されていれば、それで正確に照合する。
-        // 未登録なら名字だけの緩い照合になり、同姓の別人を拾うおそれがあるため、下書きに「候補」と目立つ印を付ける。
-        // 対戦相手・スコアは、表の形が大会ごとに違い確実な読み取りができないため、まだ自動では埋めない。
-        // どの大会・どのリーグに出ていたかまでは特定できるので、コーチが見に行く場所を絞れるようにする
-        const mentions = full ? findPlayerMentions(items, full) : findPlayerMentionsBySurname(items, p.name.trim());
-        if (!mentions.length) continue;
-        const { title, league } = mentions[0];
-        if (circuitKey(title) && recorded.has(`${p.id}|${circuitKey(title)}`)) continue;
-        const where = [title, league].filter(Boolean).join(' ') || '元のPDF';
-        const confirm = full
-          ? `自動取り込み(日付・対戦相手・結果を確認してください): ${where} に名前が出ています`
-          : `⚠候補(名字のみでの一致、本人か要確認。profilesにフルネームを登録すると正確になります): ${where} に「${p.name.trim()}」と読める名前が出ています`;
-        const { error } = await sb.from('matches').insert({
-          player_id: p.id,
-          played_on: new Date().toISOString().slice(0, 10), // 大会の正確な日付はPDFから取れていないため、仮の日付。コーチが確認・修正する
-          opponent: full ? '(対戦相手を確認してください)' : '(候補: 本人か・対戦相手を確認してください)',
-          tournament: title ?? '奈良県テニス協会の結果より',
-          format: '個人戦',
-          memo: confirm,
-          pending: true,
-          source: 'assoc',
-          source_url: url,
-        });
-        if (error) console.error(`保存できませんでした(${p.name}): ${error.message}`);
-        else drafted++;
+      const { items, date } = await readPdf(buf);
+      const drafts = planDrafts({ items, roster, existing, url, date: date && date < today ? date : today });
+      if (drafts.length) {
+        // 途中まで入って残りが抜けないよう、1つのPDFの分はまとめて入れる
+        const { error } = await sb.from('matches').insert(drafts.map((d) => ({ partner_id: null, match_type: 'シングルス', opponent_school: null, score: null, result: null, ...d })));
+        if (error) throw new Error(`保存できませんでした: ${error.message}`);
+        existing.push(...drafts);
+        drafted += drafts.length;
       }
+      const { error: upErr } = await sb.from('assoc_sources_seen').upsert({ url });
+      if (upErr) console.error(`既読の記録に失敗: ${url}: ${upErr.message}`);
     } catch (e) {
+      // 既読にはしない(次に実行したとき、もう一度読む)
       console.error(`PDFの読み込みに失敗: ${url}: ${e.message}`);
     }
-    const { error: upErr } = await sb.from('assoc_sources_seen').upsert({ url });
-    if (upErr) console.error(`既読の記録に失敗: ${url}: ${upErr.message}`);
     await new Promise((r) => setTimeout(r, 1000)); // 先方に負荷をかけない
   }
   console.log(`新しい結果PDF ${fresh.length}件を確認。下書きにした件数: ${drafted}`);
