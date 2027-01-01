@@ -174,8 +174,10 @@ function avatar(p, size) {
 function link(url, label) { return safeUrl(url) ? el('a', { href: url, target: '_blank', rel: 'noopener', textContent: label || url }) : null; }
 
 // 試合の集計: 勝ち・負け・勝率・直近5試合
+// 新しい順。同じ日の試合は、あとに記録したもの(勝ち進んだ先の試合)を上にする
+const newestFirst = (ms) => ms.slice().sort((a, b) => (a.played_on === b.played_on ? b.id - a.id : a.played_on < b.played_on ? 1 : -1));
 function stats(ms) {
-  const done = ms.filter((m) => m.result).sort((a, b) => (a.played_on < b.played_on ? 1 : -1));
+  const done = newestFirst(ms.filter((m) => m.result));
   const w = done.filter((m) => m.result === '勝').length, l = done.filter((m) => m.result === '負').length;
   return { w, l, n: done.length, rate: done.length ? Math.round((w / done.length) * 100) : null, form: done.slice(0, 5).map((m) => m.result) };
 }
@@ -588,9 +590,24 @@ function playerCard(p, ms, sec, fit) {
 function showPlayerStats(p, mine) {
   // 「○勝○敗(○%)」は、頼まれて出していない。最近5試合の勝ち負けの印だけを出す
   const sum = (list) => el('div', { class: 'rec', style: 'margin-top:4px' }, dots(stats(list).form));
+  // 年のタブと、大会のプルダウンで絞り込める。選べるものが1つしかないときは出さない
   const open = (label, list) => {
-    showSheet(`${p.name}さんの${label}`, el('button', { class: 'ghost', type: 'button', textContent: '‹ 戻る', onclick: () => showPlayerStats(p, mine) }),
-      stats(list).n ? sum(list) : null, el('p', { class: 'muted', textContent: `全${list.length}試合(新しい順)` }), list.map((m) => matchCard(m)));
+    let year = '', tour = '';
+    const yearOf = (m) => String(m.played_on).slice(0, 4), tourOf = (m) => String(m.tournament || '').trim() || 'その他';
+    const years = [...new Set(list.map(yearOf))].sort().reverse();
+    const tabs = el('div', { class: 'chips', role: 'group', 'aria-label': '年で絞り込む', hidden: years.length < 2 }), body = el('div');
+    const pick = el('select', { class: 'pick wide', 'aria-label': '大会で絞り込む', onchange: () => { tour = pick.value; draw(); } });
+    const draw = () => {
+      const inYear = list.filter((m) => !year || yearOf(m) === year), tours = window.TeamLogic.groupByTournament(inYear).map((g) => g.name);
+      if (!tours.includes(tour)) tour = ''; // 選んだ年にない大会なら、すべてに戻す
+      tabs.replaceChildren(...['', ...years].map((y) => el('button', { class: 'pill' + (y === year ? ' on' : ''), type: 'button', ariaPressed: String(y === year), textContent: y ? y + '年' : 'すべて', onclick: () => { year = y; draw(); } })));
+      pick.replaceChildren(el('option', { value: '', textContent: 'すべての大会' }), ...tours.map((t) => el('option', { value: t, textContent: t })));
+      pick.value = tour; pick.hidden = tours.length < 2;
+      const shown = newestFirst(inYear.filter((m) => !tour || tourOf(m) === tour));
+      body.replaceChildren(...[stats(shown).n ? sum(shown) : null, el('p', { class: 'muted', textContent: `${shown.length}試合(新しい順)` }), ...shown.map((m) => matchCard(m))].filter(Boolean));
+    };
+    draw();
+    showSheet(`${p.name}さんの${label}`, el('button', { class: 'ghost', type: 'button', textContent: '‹ 戻る', onclick: () => showPlayerStats(p, mine) }), tabs, pick, body);
     $('sheet').scrollTop = 0;
   };
   const row = (label, list) => (list.length
