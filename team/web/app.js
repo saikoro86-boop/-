@@ -586,7 +586,8 @@ function playerCard(p, ms, sec, fit) {
 }
 // 選手の戦績を、公式戦・練習試合に分けて見せる(一覧では両方合わせて出すので、ここで初めて分かれる)。押すと、その試合が全部出る
 function showPlayerStats(p, mine) {
-  const sum = (list) => { const s = stats(list); return el('div', { class: 'rec', style: 'margin-top:4px' }, txt(`${s.w}勝${s.l}敗(${s.rate}%) `), s.form.length ? dots(s.form) : null); };
+  // 「○勝○敗(○%)」は、頼まれて出していない。最近5試合の勝ち負けの印だけを出す
+  const sum = (list) => el('div', { class: 'rec', style: 'margin-top:4px' }, dots(stats(list).form));
   const open = (label, list) => {
     showSheet(`${p.name}さんの${label}`, el('button', { class: 'ghost', type: 'button', textContent: '‹ 戻る', onclick: () => showPlayerStats(p, mine) }),
       stats(list).n ? sum(list) : null, el('p', { class: 'muted', textContent: `全${list.length}試合(新しい順)` }), list.map((m) => matchCard(m)));
@@ -1146,7 +1147,7 @@ async function viewMatches(main, sec) {
     canAdd(sec) ? el('button', { class: 'pill', type: 'button', style: 'margin-left:auto', textContent: '📋 まとめて記録', onclick: () => openBatchMatches() }) : null,
     canAdd(sec) ? el('button', { class: 'pill', type: 'button', textContent: '📥 シートから取り込み', onclick: openImportMatches }) : null,
     assocBtn, assocMsg),
-    el('div', { style: 'margin-top:10px' }, search), waiting.length ? waitingBox(waiting, sec) : null, list);
+    el('div', { style: 'margin-top:10px' }, search), ...(waiting.length ? [waitingBox(waiting, sec)] : []), list); // append に null を渡すと「null」と表示される
 
   // 絞り込み・検索(ネットには繋がず、手元のデータの中だけで探す。検索欄の文字を打つたびに、ここだけ描き直す)
   function draw() {
@@ -1163,12 +1164,12 @@ async function viewMatches(main, sec) {
       .some((t) => String(t || '').toLowerCase().includes(term)));
     list.replaceChildren();
     if (!rows.length) { list.append(empty('🎾', all.length ? '見つかりませんでした。' : 'まだ記録がありません。')); return; }
-    // 大会ごとにまとめる。最初は大会名(と勝敗)だけ見せて、中身はたたんでおく。
+    // 大会ごとにまとめる。最初は大会名だけ見せて、中身はたたんでおく。
     // ただし大会を絞り込んだ・検索した直後は、すでに1件も開いていないと分かりにくいので開く
     const openAll = !!(state.matchTournament || term);
     window.TeamLogic.groupByTournament(rows).forEach((g) => {
       list.append(el('details', { class: 'tour', open: openAll },
-        el('summary', {}, el('span', { class: 'tn', textContent: g.name }), el('span', { class: 'tr', textContent: `${g.w}勝${g.l}敗` })),
+        el('summary', {}, el('span', { class: 'tn', textContent: g.name })),
         sourceLinks((srcs || []).filter((r) => r.tournament === g.name)),
         g.matches.map((x) => matchCard(x, sec, true, liveOf[x.id]))));
     });
