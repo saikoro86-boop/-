@@ -98,6 +98,8 @@ h2.sec a { font: 700 13px var(--font-b); text-decoration: none; letter-spacing: 
 .shot-h { margin: 16px 0 8px; font-size: 14px; } .shots .btn { padding: 0 4px; font-size: 14px; }
 @media (min-width: 360px) { .shots { grid-template-columns: repeat(3, 1fr); } } .shot-skip { width: 100%; margin-top: 12px; }
 .card.live.done { opacity: .75; }
+/* ほかの人が記録している試合は、点数だけを小さく */
+.card.live.other .live-row { padding: 0 10px; } .card.live.other .live-row > b { font-size: 20px; } .card.live.other .live-points { margin: 4px 0; } .card.live.other .ghost { min-height: 36px; }
 .chip { display: inline-block; padding: 1px 10px; border-radius: 12px; background: var(--chip); color: var(--sub); font-size: 12px; font-weight: 700; margin: 2px 4px 2px 0; }
 .chip.ball { background: var(--ball); color: var(--on-ball); }
 .edit { position: absolute; right: 8px; top: 8px; min-height: 36px; min-width: 36px; border-radius: 18px; border: 0; background: var(--chip); color: var(--sub); font-size: 12px; font-weight: 700; padding: 0 12px; cursor: pointer; }
