@@ -16,7 +16,6 @@ function hideSplash() { setTimeout(() => $('splash')?.classList.add('hide'), Mat
 
 // field.type: text / textarea / date / month / number / url / select(options) / player / team / teams(複数) / bool / file
 // add: 追加できる役割(省略 = 全員)。private: 本人とコーチだけが見られる。
-const FITNESS_ENABLED = false; // 体力テストの記録は、まだ使わないので隠している(true に戻せば、トレーニングと選手のページに出る。記録の表は残してある)
 const RANK_ENABLED = false; // 「ランク」の仕組みを使うかどうか、まだ決まっていないので、いったん非表示(true に戻せば、入力欄・バッジ・ランク画面が戻る)
 const SECTIONS = {
   players: { label: '選手', table: 'profiles', title: 'name', order: ['rank_order', true], noAdd: true, noDelete: true, fields: [
@@ -108,7 +107,7 @@ const SECTIONS = {
     { key: 'tournament', label: '大会・試合名', type: 'text' },
     { key: 'no_ad', label: 'ノーアド方式(デュースから次の1本で決着)', type: 'bool' }] },
   account: { label: 'アカウント', custom: true, noAdd: true, coachOnly: true, icon: '🔑', hint: 'パスワードの設定' },
-  training: { label: 'トレーニング', custom: true, noAdd: true, icon: '🏋️', hint: '自主トレの記録' + (FITNESS_ENABLED ? '・体力テスト' : '') },
+  training: { label: 'トレーニング', custom: true, noAdd: true, icon: '🏋️', hint: '自主トレの記録' },
   training_options: { label: '自主トレのメニュー', table: 'training_options', title: 'label', order: ['id', true], noDelete: false, fields: [
     { key: 'label', label: '内容(例: 腹筋50回、ランニング20分)', type: 'text', required: true }] },
   quiz: { label: '問題づくり', table: 'quiz_questions', title: 'question', order: ['created_at', false], add: ['coach'], icon: '🧠', hint: 'テストの問題', coachOnly: true, fab: '＋ 問題を追加', fields: [
@@ -119,11 +118,10 @@ const SECTIONS = {
     { key: 'diagram', label: 'イラスト(ライン判定の問題のとき)', type: 'select', noBlank: true, options: ['', 'in_line', 'in_edge', 'out_edge', 'out_gap'], names: ['なし', 'ライン上(真ん中)', 'ラインぎわ(かかっている)', 'ラインの少し外', 'ラインから離れている'] },
     { key: 'explanation', label: '解説', type: 'textarea' }] },
 };
-// ミーティングは、使っていないので隠している(2026-12-31)。true にすると、メニューとホームに戻る。記録の表は残してある
-const MEETINGS_ENABLED = false;
-const HIDDEN = [...(MEETINGS_ENABLED ? [] : ['meetings']), ...(FITNESS_ENABLED ? [] : ['fitness'])]; // 前に開いた住所からも、入れないようにする画面
+// どの画面を隠すかは、管理者がメニューの「⚙ メニューの表示」で選ぶ(app_settings。記録は消えない)
+const hidden = (key) => window.TeamLogic.isHidden(state.hidden, key);
 const IN_MENU = ['announcements', 'goals']; // メニューには出さず、「予定・お知らせ」「テニスノート」の中で切り替える画面
-const MENU = ['live', 'training', 'events', 'news', 'videos', 'notes', ...(MEETINGS_ENABLED ? ['meetings'] : []), 'tests', 'account'];
+const MENU = ['live', 'training', 'events', 'news', 'videos', 'notes', 'meetings', 'tests', 'account'];
 const TABS = [
   ['home', 'ホーム', 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10'],
   ['matches', '試合', 'M12 3a9 9 0 100 18 9 9 0 000-18zM4 8c4 1 6 4 6 8M20 16c-4-1-6-4-6-8'],
@@ -134,7 +132,7 @@ const TABS = [
 
 // ライブスコアの「元に戻す」の控え。アプリを開き直しても戻れるように、この端末に残す(読めない・書けないときは、開いている間だけ)
 function loadLiveUndo() { try { return JSON.parse(localStorage.getItem('liveUndo')) || {}; } catch { return {}; } }
-const state = { me: null, players: [], teams: [], filter: 'all', token: 0, quiz: null, shown: null, flash: null, importNote: null, liveUndo: loadLiveUndo(), liveFault: null, liveShots: null };
+const state = { me: null, players: [], teams: [], filter: 'all', token: 0, quiz: null, shown: null, flash: null, importNote: null, liveUndo: loadLiveUndo(), liveFault: null, liveShots: null, hidden: window.TeamLogic.cleanHidden(null) };
 const role = () => state.me?.role;
 const isCoach = () => role() === 'coach';
 const canAdd = (sec) => !!sec && !sec.noAdd && (!sec.add || sec.add.includes(role()));
@@ -582,14 +580,21 @@ function playerCard(p, ms, sec, fit) {
     p.role === 'recorder' ? chip('記録係', 'ball') : null,
     p.team_id ? el('div', { class: 'muted', textContent: teamName(p.team_id) }) : null,
     mine.length ? el('button', { class: 'rec-link', type: 'button', onclick: () => showPlayerStats(p, mine), textContent: '戦績を見る ›' }) : el('div', { class: 'muted', textContent: '試合の記録なし' }),
-    FITNESS_ENABLED && p.role !== 'coach' ? el('button', { class: 'rec-link small', type: 'button', onclick: () => showPlayerFitness(p, myFit) },
+    !hidden('fitness') && p.role !== 'coach' ? el('button', { class: 'rec-link small', type: 'button', onclick: () => showPlayerFitness(p, myFit) },
       txt('体力テスト' + (myFit.length ? ` ${myFit.length}件` : '') + ' ›')) : null,
     p.bio ? el('div', { class: 'clamp', textContent: p.bio }) : null);
 }
-// 選手の戦績を、公式戦・練習試合に分けて見せる(一覧では両方合わせて出すので、ここで初めて分かれる)
+// 選手の戦績を、公式戦・練習試合に分けて見せる(一覧では両方合わせて出すので、ここで初めて分かれる)。押すと、その試合が全部出る
 function showPlayerStats(p, mine) {
-  const row = (label, list) => { const s = stats(list); return el('div', { class: 'card' }, el('b', { textContent: label }),
-    s.n ? el('div', { class: 'rec', style: 'margin-top:4px' }, txt(`${s.w}勝${s.l}敗(${s.rate}%) `), s.form.length ? dots(s.form) : null) : el('div', { class: 'muted', textContent: '記録なし' })); };
+  const sum = (list) => { const s = stats(list); return el('div', { class: 'rec', style: 'margin-top:4px' }, txt(`${s.w}勝${s.l}敗(${s.rate}%) `), s.form.length ? dots(s.form) : null); };
+  const open = (label, list) => {
+    showSheet(`${p.name}さんの${label}`, el('button', { class: 'ghost', type: 'button', textContent: '‹ 戻る', onclick: () => showPlayerStats(p, mine) }),
+      stats(list).n ? sum(list) : null, el('p', { class: 'muted', textContent: `全${list.length}試合(新しい順)` }), list.map((m) => matchCard(m)));
+    $('sheet').scrollTop = 0;
+  };
+  const row = (label, list) => (list.length
+    ? el('button', { class: 'card stat-row', type: 'button', onclick: () => open(label, list) }, el('b', { textContent: label }), stats(list).n ? sum(list) : null, el('span', { class: 'muted', textContent: `${list.length}試合を見る ›` }))
+    : el('div', { class: 'card' }, el('b', { textContent: label }), el('div', { class: 'muted', textContent: '記録なし' })));
   showSheet(p.name + 'さんの戦績', row('公式戦', mine.filter((m) => !m.practice)), row('練習試合', mine.filter((m) => m.practice)),
     el('div', { class: 'actions' }, el('button', { class: 'btn ball', type: 'button', textContent: 'すべての試合を見る', onclick: () => { state.filter = p.id; closeSheet(); location.hash = '#matches'; } })));
 }
@@ -941,7 +946,7 @@ async function viewLive(main) {
 }
 
 async function viewTraining(main) {
-  const [{ data: opts }, { data: logs }, { data: fit }] = await Promise.all([q('training_options', 'id', true), sb.from('training_logs').select('*'), FITNESS_ENABLED ? q('fitness_records', 'taken_on', false) : { data: [] }]);
+  const [{ data: opts }, { data: logs }, { data: fit }] = await Promise.all([q('training_options', 'id', true), sb.from('training_logs').select('*'), !hidden('fitness') ? q('fitness_records', 'taken_on', false) : { data: [] }]);
   const options = opts || [], rows = logs || [], today = todayJst();
   if (!isCoach()) {
     if (!options.length) main.append(empty('🏋️', 'まだメニューがありません。下から追加できます。'));
@@ -960,7 +965,7 @@ async function viewTraining(main) {
   }
   main.append(trainingAddBox());
   if (options.length) main.append(trainingRanking(rows, options));
-  if (!FITNESS_ENABLED) return;
+  if (hidden('fitness')) return;
   main.append(el('h2', { class: 'sec', textContent: '体力テスト' }));
   const fitRows = fit || [];
   if (fitRows.length) main.append(el('p', { class: 'muted', textContent: '各選手の最新の記録で、ランキングしています。選手のページからも、記録を見たり追加したりできます。' }), ...fitnessGroups(fitRows, SECTIONS.fitness));
@@ -1076,8 +1081,8 @@ function coachChecks(nt, at, events, notes, goals, matches) {
   }
   for (const ev of events.filter((x) => x.starts_on && x.starts_on >= today).slice(0, 2))
     add(`出欠が未回答: ${ev.title}`, recipientsOf(ev).filter((p) => !at.some((r) => r.event_id === ev.id && r.player_id === p.id)));
-  add('今月の目標が未記入', players.filter((p) => !goals.some((g) => g.player_id === p.id && g.month === today.slice(0, 7))));
-  add('ノートが14日以上ありません', players.filter((p) => !notes.some((n) => n.created_by === p.id && dayNum((n.noted_on || n.created_at || '0000-01-01').slice(0, 10)) >= dayNum(today) - 14)));
+  if (!hidden('goals')) add('今月の目標が未記入', players.filter((p) => !goals.some((g) => g.player_id === p.id && g.month === today.slice(0, 7))));
+  if (!hidden('notes')) add('ノートが14日以上ありません', players.filter((p) => !notes.some((n) => n.created_by === p.id && dayNum((n.noted_on || n.created_at || '0000-01-01').slice(0, 10)) >= dayNum(today) - 14)));
   add('試合記録が30日以上ありません', players.filter((p) => !matches.some((m) => involves(m, p.id) && dayNum(m.played_on) >= dayNum(today) - 30)));
   return el('div', { class: 'card' }, el('h3', { textContent: '確認が必要なこと' }), rows.length ? rows : el('p', { class: 'muted', textContent: 'いまのところ、ありません ✓' }));
 }
@@ -1085,20 +1090,20 @@ function coachChecks(nt, at, events, notes, goals, matches) {
 // ---------- 各画面 ----------
 async function viewHome(main) {
   const none = Promise.resolve({ data: [] });
-  const [m, e, mt, n, nt, at, vd, nts, gls] = await Promise.all([q('matches', 'played_on', false), q('events', 'starts_on', true), MEETINGS_ENABLED ? q('meetings', 'held_on', false) : none, q('news', 'created_at', false),
+  const [m, e, mt, n, nt, at, vd, nts, gls] = await Promise.all([q('matches', 'played_on', false), q('events', 'starts_on', true), !hidden('meetings') ? q('meetings', 'held_on', false) : none, q('news', 'created_at', false),
     loadNotices(), sb.from('attendance').select('*'), q('videos', 'created_at', false),
     isCoach() ? q('notes', 'created_at', false) : none, isCoach() ? q('goals', 'month', false) : none]);
   const matches = m.data || [], today = todayJst();
-  if (nt.list.length) {
+  if (nt.list.length && !hidden('announcements')) {
     main.append(el('h2', { class: 'sec' }, txt('お知らせ'), el('a', { href: '#announcements', textContent: 'すべて →' })));
     const shown = nt.list.slice(0, 2);
     shown.forEach((a) => main.append(noticeCard(a, nt.reads, nt.unread.has(a.id), null)));
     markRead(nt, shown);
   }
-  if (isCoach()) main.append(el('h2', { class: 'sec', textContent: 'コーチのチェック' }), coachChecks(nt, at.data || [], (e.data || []).filter(visibleTo), nts.data || [], gls.data || [], matches));
-  const pending = isCoach() ? [['news', 'ニュース', n.data], ['videos', '動画', vd.data]].map(([k, l, d]) => [k, l, (d || []).filter((x) => !x.approved).length]).filter((x) => x[2]) : [];
+  if (isCoach() && !hidden('checks')) main.append(el('h2', { class: 'sec', textContent: 'コーチのチェック' }), coachChecks(hidden('announcements') ? { ...nt, list: [] } : nt, at.data || [], (hidden('events') ? [] : e.data || []).filter(visibleTo), nts.data || [], gls.data || [], matches));
+  const pending = isCoach() ? [['news', 'ニュース', n.data], ['videos', '動画', vd.data]].filter(([k]) => !hidden(k)).map(([k, l, d]) => [k, l, (d || []).filter((x) => !x.approved).length]).filter((x) => x[2]) : [];
   if (pending.length) main.append(el('div', { class: 'card' }, el('b', { textContent: '承認待ちがあります' }), el('div', {}, pending.map(([k, l, c]) => el('a', { class: 'chip new', href: '#' + k, textContent: `${l} ${c}件` })))));
-  const upcoming = (e.data || []).filter((x) => x.starts_on && x.starts_on >= today);
+  const upcoming = (hidden('events') ? [] : e.data || []).filter((x) => x.starts_on && x.starts_on >= today);
   const next = upcoming.find((x) => isCoach() || !x.team_ids?.length || x.team_ids.includes(state.me.team_id)) || upcoming[0]; // 自分が対象の予定を優先
   if (next) {
     const days = dayNum(next.starts_on) - dayNum(today);
@@ -1111,7 +1116,7 @@ async function viewHome(main) {
   if (matches.length) matches.slice(0, 3).forEach((x) => main.append(matchCard(x))); else main.append(empty('🎾', 'まだ試合の記録がありません。'));
   const last = (mt.data || [])[0];
   if (last) main.append(el('h2', { class: 'sec' }, txt('前回のミーティング'), el('a', { href: '#meetings', textContent: 'すべて →' })), genericCard('meetings', last, null));
-  const nw = (n.data || []).find((x) => x.approved);
+  const nw = (hidden('news') ? [] : n.data || []).find((x) => x.approved);
   if (nw) main.append(el('h2', { class: 'sec' }, txt('新しいニュース'), el('a', { href: '#news', textContent: 'すべて →' })), genericCard('news', nw, null));
 }
 
@@ -1193,7 +1198,7 @@ function sourceLinks(list) {
 }
 
 async function viewPlayers(main, sec) {
-  const [{ data }, { data: fit }] = await Promise.all([q('matches', 'played_on', false), FITNESS_ENABLED ? q('fitness_records', 'taken_on', false) : { data: [] }]);
+  const [{ data }, { data: fit }] = await Promise.all([q('matches', 'played_on', false), !hidden('fitness') ? q('fitness_records', 'taken_on', false) : { data: [] }]);
   if (isCoach()) main.append(el('div', { class: 'actions', style: 'margin-top:8px;flex-wrap:wrap' },
     el('button', { class: 'btn ball', type: 'button', textContent: '＋ 選手を追加(コード発行)', onclick: () => openAddPlayer('player') }),
     el('button', { class: 'btn', type: 'button', textContent: '＋ コーチを追加', onclick: () => openAddPlayer('coach') })));
@@ -1227,9 +1232,26 @@ async function viewRanking(main) {
   if (addTeam) main.append(addTeam);
 }
 
+const menuLabel = (k) => SECTIONS[k].menu || SECTIONS[k].label;
 function viewMenu(main) {
-  main.append(el('div', { class: 'tiles' }, MENU.filter((k) => !SECTIONS[k].coachOnly || isCoach()).map((k, i) =>
-    el('a', { class: 'tile t' + (i % 7), href: '#' + k }, el('i', { textContent: SECTIONS[k].icon }), txt(SECTIONS[k].menu || SECTIONS[k].label), el('small', { textContent: SECTIONS[k].menuHint || SECTIONS[k].hint })))));
+  main.append(el('div', { class: 'tiles' }, MENU.filter((k) => !hidden(k) && (!SECTIONS[k].coachOnly || isCoach())).map((k, i) =>
+    el('a', { class: 'tile t' + (i % 7), href: '#' + k }, el('i', { textContent: SECTIONS[k].icon }), txt(menuLabel(k)), el('small', { textContent: SECTIONS[k].menuHint || SECTIONS[k].hint })))));
+  if (state.me?.is_director) main.append(el('button', { class: 'ghost menu-set', type: 'button', textContent: '⚙ メニューの表示', onclick: openMenuSettings }));
+}
+// メニューの表示・非表示(管理者だけ。ほかの人は、データベースの側でも変えられない)。「保存する」を押すまでは変わらない
+function openMenuSettings() {
+  const L = window.TeamLogic, msg = el('p', { class: 'msg' });
+  const boxes = L.HIDEABLE.map((k) => ({ k, input: el('input', { type: 'checkbox', checked: !state.hidden.includes(k) }) }));
+  const save = async () => {
+    msg.textContent = '保存中…';
+    const list = boxes.filter((b) => !b.input.checked).map((b) => b.k);
+    const { error } = await sb.from('app_settings').upsert({ id: 1, hidden: list });
+    if (error) { msg.textContent = '保存できませんでした。電波を確かめて、もう一度押してください'; return; }
+    state.hidden = L.cleanHidden(list); closeSheet(); render();
+  };
+  showSheet('メニューの表示', el('p', { class: 'muted', textContent: 'チェックを外すと、全員の画面から隠れます(ほかの人には、アプリを開き直したときに反映)。記録は消えず、チェックを戻すと元どおり出ます。' }),
+    boxes.map(({ k, input }) => el('label', { class: 'show-row' }, input, el('span', { textContent: k === 'checks' ? '🔔 ホームの「コーチのチェック」' : `${SECTIONS[k].icon} ${menuLabel(k)}${k === 'fitness' ? '(トレーニングと選手のページの中)' : ''}` }))), msg,
+    el('div', { class: 'actions' }, el('button', { class: 'btn ball', type: 'button', textContent: '保存する', onclick: save })));
 }
 
 // メニューでは1つにまとめた2つの画面(予定とお知らせ・ノートと目標)を、上のボタンで切り替える
@@ -1411,13 +1433,15 @@ function viewAccount(main) {
 
 // ---------- 全体 ----------
 async function loadRefs() {
-  const [p, t] = await Promise.all([sb.from('profiles').select('*'), sb.from('teams').select('*').order('id')]); // 作った順(2年→1年の順で作ったので、2年が上に出る)
+  const [p, t, h] = await Promise.all([sb.from('profiles').select('*'), sb.from('teams').select('*').order('id'), sb.from('app_settings').select('hidden').eq('id', 1)]); // 作った順(2年→1年の順で作ったので、2年が上に出る)
   state.players = p.data || []; state.teams = t.data || [];
   state.me = state.players.find((x) => x.id === state.session.user.id) || null;
+  if (!h.error) state.hidden = window.TeamLogic.cleanHidden(h.data?.[0]?.hidden); // 読めないときは、今の状態のまま
 }
 
 async function render() {
-  if (HIDDEN.includes(location.hash.slice(1))) { location.replace('#home'); return; }
+  if (hidden(location.hash.slice(1))) { // 前に開いた住所や、ほかの画面のリンクからも、入れないようにする
+    location.replace('#home'); return; }
   const key = location.hash.slice(1) || 'home', token = ++state.token;
   // 別の画面に移るときは、新しい内容が届くまで、前の画面の中身を残さない(同じ画面の更新では、ちらつかせない)
   if (state.shown !== key) $('main').replaceChildren(el('p', { class: 'muted', textContent: '読み込み中…' }));

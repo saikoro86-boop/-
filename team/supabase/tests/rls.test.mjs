@@ -190,6 +190,18 @@ t('選手・記録係は、ショットの種類を変えられない', (await a
 t('ショットの種類は、全員が読める', (await as('a1', `select shots from live_settings`)).rows[0]?.shots.join() === 'フォア,ロブ' && (await as('rec', `select shots from live_settings`)).rows.length === 1);
 t('ショットの種類を、空にはできない・2行目は作れない', !(await saveShots('coach', [])).ok && !(await as('coach', `insert into live_settings (id, shots) values (2, '{x}')`)).ok);
 
+// --- メニューの表示・非表示(管理者だけ) ---
+{
+  const hide = (who, list) => as(who, `insert into app_settings (id, hidden) values (1, $1) on conflict (id) do update set hidden = excluded.hidden`, [list]);
+  t('管理者でないコーチ・選手・記録係は、メニューの表示を変えられない', !(await hide('coach', ['news'])).ok && !(await hide('a1', ['news'])).ok && !(await hide('rec', ['news'])).ok);
+  t('コーチも選手も、自分に管理者の印を付けられない', !(await as('coach', `update profiles set is_director = true where id = '${ids.coach}'`)).ok && !(await as('a1', `update profiles set is_director = true where id = '${ids.a1}'`)).ok);
+  await sup(`update profiles set is_director = true where id = '${ids.coach}'`);
+  t('管理者は、メニューの表示を変えられる', (await hide('coach', ['videos'])).ok && (await hide('coach', ['videos', 'tests'])).ok);
+  t('管理者がいても、ほかの人は変えられない(全員が読める)', (await as('a1', `update app_settings set hidden = '{}'`)).n === 0 && (await as('a1', `select hidden from app_settings`)).rows[0]?.hidden.join() === 'videos,tests');
+  t('管理者は、ふつうの編集(自己紹介など)を今までどおりできる', (await as('coach', `update profiles set bio = 'x' where id = '${ids.coach}'`)).n === 1);
+  await sup(`update profiles set is_director = false where id = '${ids.coach}'; delete from app_settings`);
+}
+
 // --- 保存場所 ---
 await sup(`insert into storage.objects (bucket_id, name, owner) values ('uploads', '${ids.a1}/a.png', '${ids.a1}')`);
 t('自分のフォルダにだけアップロードできる', (await as('a1', `insert into storage.objects (bucket_id, name) values ('uploads', '${ids.a1}/b.png')`)).ok);
