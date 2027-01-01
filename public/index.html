@@ -658,7 +658,9 @@ function renderInner() {
     const dt = new Date(Date.UTC(yy, mm - 1, dd)), w = dt.getUTCDay();
     const b = document.createElement("button");
     b.className = "day " + (w === 6 ? "sat" : w === 0 ? "sun" : "");
-    b.innerHTML = `<small>${WD[w]}</small><b>${dt.getUTCMonth()+1}/${dt.getUTCDate()}</b>` + (weatherText(d) ? `<span class="wx">${weatherText(d)}</span>` : "");
+    b.innerHTML = `<small>${WD[w]}</small><b>${dt.getUTCMonth()+1}/${dt.getUTCDate()}</b>`;
+    // 天気は予報データ由来の文字列なので、textContent で入れる
+    if (weatherText(d)) { const wx = document.createElement("span"); wx.className = "wx"; wx.textContent = weatherText(d); b.appendChild(wx); }
     b.setAttribute("aria-pressed", st.date === d);
     const w0 = weatherOf(d); b.setAttribute("aria-label", `${dt.getUTCMonth()+1}月${dt.getUTCDate()}日(${WD[w]})` + (w0 && w0.pop != null ? ` 降水確率${w0.pop}%` : ""));
     b.onclick = () => { st.date = d; render(); };
@@ -726,7 +728,9 @@ function renderInner() {
   for (const f of facs) {
     const card = document.createElement("section");
     card.className = "card";
-    card.innerHTML = `<div class="city">${f.site}</div><h2></h2>`;
+    // 施設名と同じく、地域名も外から来た文字列なので textContent で入れる(innerHTML に直接入れない)
+    card.innerHTML = `<div class="city"></div><h2></h2>`;
+    card.querySelector(".city").textContent = f.site;
     const dt0 = distTag(f.site, f.facility); if (dt0) card.querySelector(".city").append(" ・ ", dt0);
     const tg = infoTag(f.site, f.facility); if (tg) card.querySelector(".city").append(" ・ " + tg);
     // 自分で取り込んだ空きは、そう分かるように、取り込んだ時刻を出す(自動では更新されないため)
