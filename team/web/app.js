@@ -20,6 +20,7 @@ const RANK_ENABLED = false; // 「ランク」の仕組みを使うかどうか�
 const SECTIONS = {
   players: { label: '選手', table: 'profiles', title: 'name', order: ['rank_order', true], noAdd: true, noDelete: true, fields: [
     { key: 'name', label: '名前', type: 'text', required: true },
+    { key: 'kana', label: 'ふりがな(あいうえお順に並べるため)', type: 'text', coachOnly: true },
     { key: 'full_name', label: 'フルネーム(大会結果の自動取り込みで、PDFの名前と正確に照合するために使う。未入力でもよい)', type: 'text', coachOnly: true },
     { key: 'bio', label: '自己紹介・プレースタイル', type: 'textarea' },
     { key: 'avatar_path', label: 'アイコン写真(好きな写真でOK)', type: 'file', accept: 'image/*' },
@@ -174,8 +175,10 @@ function avatar(p, size) {
 function link(url, label) { return safeUrl(url) ? el('a', { href: url, target: '_blank', rel: 'noopener', textContent: label || url }) : null; }
 
 // 試合の集計: 勝ち・負け・勝率・直近5試合
+// 新しい順。同じ日の試合は、あとに記録したもの(勝ち進んだ先の試合)を上にする
+const newestFirst = (ms) => ms.slice().sort((a, b) => (a.played_on === b.played_on ? b.id - a.id : a.played_on < b.played_on ? 1 : -1));
 function stats(ms) {
-  const done = ms.filter((m) => m.result).sort((a, b) => (a.played_on < b.played_on ? 1 : -1));
+  const done = newestFirst(ms.filter((m) => m.result));
   const w = done.filter((m) => m.result === '勝').length, l = done.filter((m) => m.result === '負').length;
   return { w, l, n: done.length, rate: done.length ? Math.round((w / done.length) * 100) : null, form: done.slice(0, 5).map((m) => m.result) };
 }
@@ -404,7 +407,7 @@ const saveDraft = (rows) => { try { localStorage.setItem(DRAFT_KEY, JSON.stringi
 const clearDraft = () => { try { localStorage.removeItem(DRAFT_KEY); } catch (_) { /* 何もしない */ } };
 
 function openBatchMatches() {
-  const L = window.TeamLogic, ps = members().slice().sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+  const L = window.TeamLogic, ps = members();
   const rows = loadDraft() || [L.blankMatchRow(todayJst())];
   const list = el('div'), msg = el('p', { class: 'msg' }), saveBtn = el('button', { class: 'btn ball', type: 'button' });
   const touch = () => { saveDraft(rows); saveBtn.textContent = `保存(${rows.length}件)`; };
@@ -588,9 +591,24 @@ function playerCard(p, ms, sec, fit) {
 function showPlayerStats(p, mine) {
   // 「○勝○敗(○%)」は、頼まれて出していない。最近5試合の勝ち負けの印だけを出す
   const sum = (list) => el('div', { class: 'rec', style: 'margin-top:4px' }, dots(stats(list).form));
+  // 年のタブと、大会のプルダウンで絞り込める。選べるものが1つしかないときは出さない
   const open = (label, list) => {
-    showSheet(`${p.name}さんの${label}`, el('button', { class: 'ghost', type: 'button', textContent: '‹ 戻る', onclick: () => showPlayerStats(p, mine) }),
-      stats(list).n ? sum(list) : null, el('p', { class: 'muted', textContent: `全${list.length}試合(新しい順)` }), list.map((m) => matchCard(m)));
+    let year = '', tour = '';
+    const yearOf = (m) => String(m.played_on).slice(0, 4), tourOf = (m) => String(m.tournament || '').trim() || 'その他';
+    const years = [...new Set(list.map(yearOf))].sort().reverse();
+    const tabs = el('div', { class: 'chips', role: 'group', 'aria-label': '年で絞り込む', hidden: years.length < 2 }), body = el('div');
+    const pick = el('select', { class: 'pick wide', 'aria-label': '大会で絞り込む', onchange: () => { tour = pick.value; draw(); } });
+    const draw = () => {
+      const inYear = list.filter((m) => !year || yearOf(m) === year), tours = window.TeamLogic.groupByTournament(inYear).map((g) => g.name);
+      if (!tours.includes(tour)) tour = ''; // 選んだ年にない大会なら、すべてに戻す
+      tabs.replaceChildren(...['', ...years].map((y) => el('button', { class: 'pill' + (y === year ? ' on' : ''), type: 'button', ariaPressed: String(y === year), textContent: y ? y + '年' : 'すべて', onclick: () => { year = y; draw(); } })));
+      pick.replaceChildren(el('option', { value: '', textContent: 'すべての大会' }), ...tours.map((t) => el('option', { value: t, textContent: t })));
+      pick.value = tour; pick.hidden = tours.length < 2;
+      const shown = newestFirst(inYear.filter((m) => !tour || tourOf(m) === tour));
+      body.replaceChildren(...[stats(shown).n ? sum(shown) : null, el('p', { class: 'muted', textContent: `${shown.length}試合(新しい順)` }), ...shown.map((m) => matchCard(m))].filter(Boolean));
+    };
+    draw();
+    showSheet(`${p.name}さんの${label}`, el('button', { class: 'ghost', type: 'button', textContent: '‹ 戻る', onclick: () => showPlayerStats(p, mine) }), tabs, pick, body);
     $('sheet').scrollTop = 0;
   };
   const row = (label, list) => (list.length
@@ -1129,7 +1147,7 @@ async function viewMatches(main, sec) {
     sb.from('live_matches').select('*').eq('status', 'finished')]);
   const liveOf = window.TeamLogic.attachLive(all, lives); // 会場でつけたライブスコアの、ポイントの内訳
   // 絞り込み: 全員 / 自分(コーチ以外) / 選手1人。選手が退部などで消えていたら、全員に戻す
-  const ps = members().slice().sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+  const ps = members();
   if (state.filter !== 'all' && state.filter !== 'mine' && !ps.some((p) => p.id === state.filter)) state.filter = 'all';
   const pick = el('select', { class: 'pick', 'aria-label': '選手で絞り込む', onchange: (e) => { state.filter = e.target.value; draw(); } },
     el('option', { value: 'all', textContent: '全員' }),
@@ -1217,7 +1235,7 @@ async function viewPlayers(main, sec) {
     el('button', { class: 'btn ball', type: 'button', textContent: '＋ 選手を追加(コード発行)', onclick: () => openAddPlayer('player') }),
     el('button', { class: 'btn', type: 'button', textContent: '＋ コーチを追加', onclick: () => openAddPlayer('coach') })));
   const played = (data || []).filter((x) => !x.pending); // 確認待ちは、戦績に数えない
-  const list = members().sort((a, b) => (a.rank_order ?? 1e9) - (b.rank_order ?? 1e9));
+  const list = members(); // 学年(チーム)ごとに、あいうえお順
   const groups = state.teams.map((t) => [t.name, list.filter((p) => p.team_id === t.id)]);
   const rest = list.filter((p) => !state.teams.some((t) => t.id === p.team_id));
   if (rest.length) groups.push(['チーム未設定', rest]);
@@ -1449,7 +1467,8 @@ function viewAccount(main) {
 // ---------- 全体 ----------
 async function loadRefs() {
   const [p, t, h] = await Promise.all([sb.from('profiles').select('*'), sb.from('teams').select('*').order('id'), sb.from('app_settings').select('hidden').eq('id', 1)]); // 作った順(2年→1年の順で作ったので、2年が上に出る)
-  state.players = p.data || []; state.teams = t.data || [];
+  state.players = window.TeamLogic.sortByKana(p.data); // どの画面でも、選手はあいうえお順
+   state.teams = t.data || [];
   state.me = state.players.find((x) => x.id === state.session.user.id) || null;
   if (!h.error) state.hidden = window.TeamLogic.cleanHidden(h.data?.[0]?.hidden); // 読めないときは、今の状態のまま
 }

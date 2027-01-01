@@ -263,6 +263,7 @@ h1, header .ghost { white-space: nowrap; } header .ghost { flex: none; }
 
 /* 試合: 大会ごとのまとまり・選手の絞り込み */
 .pick { min-height: 36px; max-width: 46%; border: 1px solid var(--line); border-radius: 18px; padding: 4px 12px; background: var(--card); color: var(--text); font: 700 14px var(--font-b); }
+.pick.wide { display: block; width: 100%; max-width: none; min-height: 44px; margin-top: 10px; } .pick[hidden], .chips[hidden] { display: none; }
 details.tour { margin-top: 10px; border-top: 1px solid var(--line); }
 details.tour > summary { min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; font-weight: 800; font-size: 14px; list-style-position: inside; }
 details.tour .tn { min-width: 0; overflow-wrap: anywhere; }
