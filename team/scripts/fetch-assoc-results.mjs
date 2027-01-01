@@ -75,7 +75,7 @@ async function main() {
       const drafts = planDrafts({ items, roster, existing, url, date: date && date < today ? date : today });
       if (drafts.length) {
         // 途中まで入って残りが抜けないよう、1つのPDFの分はまとめて入れる
-        const { error } = await sb.from('matches').insert(drafts.map((d) => ({ partner_id: null, match_type: null, opponent_school: null, score: null, result: null, ...d })));
+        const { error } = await sb.from('matches').insert(drafts.map((d) => ({ partner_id: null, match_type: 'シングルス', opponent_school: null, score: null, result: null, ...d })));
         if (error) throw new Error(`保存できませんでした: ${error.message}`);
         existing.push(...drafts);
         drafted += drafts.length;
