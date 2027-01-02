@@ -3,7 +3,7 @@
 :root {
   --bg: #f1f5f1; --card: #ffffff; --text: #0f1c14; --sub: #56665b; --line: #dfe8e0;
   --link: #1d6b3c; --ball: #d4f03c; --on-ball: #0f1c14;
-  --hero-a: #2c6b3f; --hero-b: #14301d; --win: #14935a; --lose: #d6383f; --draw: #8a93ad;
+  --hero-a: #2c6b3f; --hero-b: #14301d; --win: #14935a; --lose: #d6383f; --sat: #2b62c9; --draw: #8a93ad;
   --chip: #e5eee6; --shadow: 0 6px 18px rgba(18, 56, 30, .10);
   --font-d: "Barlow Condensed", "Noto Sans JP", sans-serif;
   --font-b: "Noto Sans JP", -apple-system, "Hiragino Sans", sans-serif;
@@ -11,13 +11,13 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #0a140d; --card: #13231a; --text: #eef5ef; --sub: #9db3a3; --line: #233a2a;
-    --link: #7fd9a0; --hero-a: #2f7a47; --hero-b: #0f2a18; --win: #38d98f; --lose: #ff7a80; --draw: #8a93ad;
+    --link: #7fd9a0; --hero-a: #2f7a47; --hero-b: #0f2a18; --win: #38d98f; --lose: #ff7a80; --sat: #8db4ff; --draw: #8a93ad;
     --chip: #1d3225; --shadow: 0 6px 18px rgba(0, 0, 0, .35); color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --bg: #0a140d; --card: #13231a; --text: #eef5ef; --sub: #9db3a3; --line: #233a2a;
-  --link: #7fd9a0; --hero-a: #2f7a47; --hero-b: #0f2a18; --win: #38d98f; --lose: #ff7a80; --draw: #8a93ad;
+  --link: #7fd9a0; --hero-a: #2f7a47; --hero-b: #0f2a18; --win: #38d98f; --lose: #ff7a80; --sat: #8db4ff; --draw: #8a93ad;
   --chip: #1d3225; --shadow: 0 6px 18px rgba(0, 0, 0, .35); color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -283,6 +283,11 @@ details.tour .tn { min-width: 0; overflow-wrap: anywhere; }
 
 .cal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 14px 0 8px; }
 .cal-head .pill { min-width: 44px; padding: 4px 12px; }
+.cal-head .pill:disabled { opacity: .35; cursor: default; }
+.court-day { border-top: 1px solid var(--line); } .court-day.none, .court-day > summary { min-height: 52px; display: flex; align-items: center; gap: 12px; font-size: 16px; } .court-day b { min-width: 76px; }
+.court-day > summary { cursor: pointer; list-style: none; } .court-day > summary::-webkit-details-marker { display: none; }
+.court-day > summary::after { content: '▾'; margin-left: auto; color: var(--sub); } .court-day[open] > summary::after { content: '▴'; }
+.court-day .sun { color: var(--lose); } .court-day .sat { color: var(--sat); } .court-day.none { opacity: .6; }
 .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
 .cal-w { text-align: center; font-size: 12px; font-weight: 700; color: var(--sub); padding: 2px 0; }
 .cal-w:first-child { color: var(--lose); }
