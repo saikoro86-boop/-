@@ -1194,7 +1194,7 @@ async function viewMatches(main, sec) {
     // 大会のプルダウンは、新しい大会から時系列で並べる(選手の絞り込みに合わせて、候補も変わる)
     const groupsAll = window.TeamLogic.groupByTournament(rows);
     if (state.matchTournament && !groupsAll.some((g) => g.name === state.matchTournament)) state.matchTournament = '';
-    tourPick.replaceChildren(el('option', { value: '', textContent: 'すべての大会' }), groupsAll.map((g) => el('option', { value: g.name, textContent: g.name })));
+    tourPick.replaceChildren(el('option', { value: '', textContent: 'すべての大会' }), ...groupsAll.map((g) => el('option', { value: g.name, textContent: g.name })));
     tourPick.value = state.matchTournament || '';
     if (state.matchTournament) rows = rows.filter((m) => (String(m.tournament || '').trim() || 'その他') === state.matchTournament);
     const term = (state.matchSearch || '').trim().toLowerCase();
