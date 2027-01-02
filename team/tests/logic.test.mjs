@@ -423,7 +423,7 @@ test('隠す画面: 設定がないときは最初の状態。知らない名前
   assert.deepEqual(cleanHidden(null), HIDDEN_DEFAULT);
   assert.deepEqual(cleanHidden(undefined), HIDDEN_DEFAULT);
   assert.deepEqual(cleanHidden([]), []); // 全部出す
-  assert.deepEqual(cleanHidden(['tests', 'home', 'account', 'x']), ['tests']); // ホームやアカウントは隠せない
+  assert.deepEqual(cleanHidden(['tests', 'home', 'account', 'x']), ['tests']); // ホームは隠せない
 });
 
 test('隠す画面: まとめた画面は、一緒に隠れる', () => {

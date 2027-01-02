@@ -127,12 +127,14 @@ t('承認後、本人が直すと(承認待ちに戻さない限り)拒否され
 await as('b1', `insert into videos (title) values ('動画')`);
 t('動画も承認前は見えない', (await as('a1', `select * from videos`)).rows.length === 0);
 
-// --- ノート: 本人と監督だけ ---
+// --- ノート: 本人だけ ---
 await as('a1', `insert into notes (title) values ('A1のノート')`);
 t('ノートは他の選手に見えない', (await as('a2', `select * from notes`)).rows.length === 0);
 t('ノートは記録係にも見えない', (await as('rec', `select * from notes`)).rows.length === 0);
 t('ノートは本人に見える', (await as('a1', `select * from notes`)).rows.length === 1);
-t('ノートは監督に見える', (await as('coach', `select * from notes`)).rows.length === 1);
+await as('a1', `update notes set shared = true`); // 前の「コーチに見せる」の印が残っていても、見えない
+t('ノートは監督にも見えない', (await as('coach', `select * from notes`)).rows.length === 0);
+t('監督もノートを書き換え・削除できない', (await as('coach', `update notes set title='x'`)).n === 0 && (await as('coach', `delete from notes`)).n === 0);
 t('他人のノートは書き換えられない', (await as('a2', `update notes set title='x'`)).n === 0);
 
 // --- 目標 ---

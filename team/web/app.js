@@ -69,11 +69,10 @@ const SECTIONS = {
     { key: 'recorded_on', label: '撮影日', type: 'date' },
     { key: 'tags', label: 'タグ(例: サーブ, 長瀬, 試合)', type: 'text' },
     { key: 'memo', label: 'ポイント', type: 'textarea' }] },
-  notes: { label: 'テニスノート', table: 'notes', title: 'title', order: ['noted_on', false], private: true, icon: '📝', hint: 'ノートと月の目標(自分とコーチだけ)', fab: '＋ ノートを書く', fields: [
+  notes: { label: 'テニスノート', table: 'notes', title: 'title', order: ['noted_on', false], private: true, icon: '📝', hint: '自分だけのノートと、月の目標', fab: '＋ ノートを書く', fields: [
     { key: 'noted_on', label: '日付', type: 'date' },
     { key: 'title', label: 'タイトル', type: 'text', required: true },
-    { key: 'body', label: '内容', type: 'textarea' },
-    { key: 'shared', label: 'コーチに見せる(提出する)', type: 'bool' }] },
+    { key: 'body', label: '内容', type: 'textarea' }] },
   goals: { label: '目標', table: 'goals', title: 'month', order: ['month', false], private: true, selfField: 'player_id', icon: '🎯', hint: '月の目標とふりかえり', fab: '＋ 今月の目標', fields: [
     { key: 'month', label: '月', type: 'month', required: true },
     { key: 'player_id', label: '選手', type: 'player', coachOnly: true },
@@ -108,7 +107,6 @@ const SECTIONS = {
     { key: 'slot', label: '何番手(団体戦のとき)', type: 'select', options: ['S1', 'S2', 'S3', 'D1', 'D2'] },
     { key: 'tournament', label: '大会・試合名', type: 'text' },
     { key: 'no_ad', label: 'ノーアド方式(デュースから次の1本で決着)', type: 'bool' }] },
-  account: { label: 'アカウント', custom: true, noAdd: true, coachOnly: true, icon: '🔑', hint: 'パスワードの設定' },
   training: { label: 'トレーニング', custom: true, noAdd: true, icon: '🏋️', hint: '自主トレの記録' },
   training_options: { label: '自主トレのメニュー', table: 'training_options', title: 'label', order: ['id', true], noDelete: false, fields: [
     { key: 'label', label: '内容(例: 腹筋50回、ランニング20分)', type: 'text', required: true }] },
@@ -123,7 +121,7 @@ const SECTIONS = {
 // どの画面を隠すかは、管理者がメニューの「⚙ メニューの表示」で選ぶ(app_settings。記録は消えない)
 const hidden = (key) => window.TeamLogic.isHidden(state.hidden, key);
 const IN_MENU = ['announcements', 'goals']; // メニューには出さず、「予定・お知らせ」「テニスノート」の中で切り替える画面
-const MENU = ['live', 'training', 'events', 'news', 'videos', 'notes', 'meetings', 'tests', 'account'];
+const MENU = ['live', 'training', 'events', 'news', 'videos', 'notes', 'meetings', 'tests'];
 const TABS = [
   ['home', 'ホーム', 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10'],
   ['matches', '試合', 'M12 3a9 9 0 100 18 9 9 0 000-18zM4 8c4 1 6 4 6 8M20 16c-4-1-6-4-6-8'],
@@ -197,8 +195,9 @@ function ring(pct, size = 88) {
 }
 const empty = (icon, msg) => el('div', { class: 'empty' }, el('b', { textContent: icon }), msg);
 const q = (table, col, asc) => sb.from(table).select('*').order(col, { ascending: asc, nullsFirst: false });
-// 本人とコーチだけが見られるもの(ノート・目標)を、画面側でも絞る
+// 見られる人が決まっているもの(ノート=本人だけ、目標=本人とコーチ)を、画面側でも絞る
 const visibleRows = (sec, rows) => {
+  if (sec.table === 'notes') return rows.filter((r) => r.created_by === state.me.id); // ノートは本人だけ(コーチも見られない)
   if (sec.private && !isCoach()) return rows.filter((r) => r.created_by === state.me.id || r.player_id === state.me.id);
   // 選手が共有したものは、コーチが承認するまで本人とコーチだけが見られる
   if (sec.approval && !isCoach()) return rows.filter((r) => r.approved || r.created_by === state.me.id);
@@ -672,12 +671,11 @@ function genericCard(key, row, sec) {
   const vid = key === 'videos' ? window.TeamLogic.youtubeId(row.url) : null; // YouTube なら、この画面の中で再生する
   const lead = key === 'news' || (key === 'videos' && !vid) ? link(row.url, t) : null;
   const when = row.recorded_on || row.noted_on || row.held_on || (row.created_at || '').slice(0, 10);
-  // コーチには、誰の分かを出す(目標は player_id、ノートは書いた人)
-  const owner = !isCoach() ? null : key === 'goals' ? playerOf(row.player_id) : key === 'notes' ? playerOf(row.created_by) : null;
+  // コーチには、誰の分かを出す
+  const owner = !isCoach() ? null : key === 'goals' ? playerOf(row.player_id) : null;
   const wrap = el('div', { class: 'cards-pad' }, when ? el('div', { class: 'muted', textContent: fmtDate(when) }) : null,
     lead ? el('h3', {}, lead) : el('h3', { textContent: key === 'goals' ? `${(row.month || '').replace('-', '年')}月の目標` : t }));
   if (owner) wrap.append(el('div', { class: 'pl' }, avatar(owner, 'sm'), txt(owner.name)));
-  if (key === 'notes' && !row.shared) wrap.prepend(chip('コーチにはまだ見えません', 'new'));
   if (vid) wrap.append(videoBox(vid, t), link(row.url, 'YouTube で開く'));
   if (sec?.approval && !row.approved) {
     wrap.prepend(chip(isCoach() ? '承認待ち' : '承認待ち(コーチが確認中)', 'new'));
@@ -1110,7 +1108,7 @@ function askQuestion(qr, onAnswer) {
   return box;
 }
 // コーチのホーム: 声をかけたほうがよい人・確認が必要なことを、人の名前つきで並べる
-function coachChecks(nt, at, events, notes, goals, matches) {
+function coachChecks(nt, at, events, goals, matches) {
   const players = members(), today = todayJst(), rows = [];
   const names = (ps) => (ps.length > 8 ? [...ps.slice(0, 8).map((p) => chip(p.name)), chip(`他${ps.length - 8}人`)] : ps.map((p) => chip(p.name)));
   const add = (label, ps) => { if (ps.length) rows.push(el('div', { class: 'check-row' }, el('b', { textContent: label }), el('div', {}, names(ps)))); };
@@ -1121,7 +1119,6 @@ function coachChecks(nt, at, events, notes, goals, matches) {
   for (const ev of events.filter((x) => x.starts_on && x.starts_on >= today).slice(0, 2))
     add(`出欠が未回答: ${ev.title}`, recipientsOf(ev).filter((p) => !at.some((r) => r.event_id === ev.id && r.player_id === p.id)));
   if (!hidden('goals')) add('今月の目標が未記入', players.filter((p) => !goals.some((g) => g.player_id === p.id && g.month === today.slice(0, 7))));
-  if (!hidden('notes')) add('ノートが14日以上ありません', players.filter((p) => !notes.some((n) => n.created_by === p.id && dayNum((n.noted_on || n.created_at || '0000-01-01').slice(0, 10)) >= dayNum(today) - 14)));
   add('試合記録が30日以上ありません', players.filter((p) => !matches.some((m) => involves(m, p.id) && dayNum(m.played_on) >= dayNum(today) - 30)));
   return el('div', { class: 'card' }, el('h3', { textContent: '確認が必要なこと' }), rows.length ? rows : el('p', { class: 'muted', textContent: 'いまのところ、ありません ✓' }));
 }
@@ -1129,9 +1126,9 @@ function coachChecks(nt, at, events, notes, goals, matches) {
 // ---------- 各画面 ----------
 async function viewHome(main) {
   const none = Promise.resolve({ data: [] });
-  const [m, e, mt, n, nt, at, vd, nts, gls] = await Promise.all([q('matches', 'played_on', false), q('events', 'starts_on', true), !hidden('meetings') ? q('meetings', 'held_on', false) : none, q('news', 'created_at', false),
+  const [m, e, mt, n, nt, at, vd, gls] = await Promise.all([q('matches', 'played_on', false), q('events', 'starts_on', true), !hidden('meetings') ? q('meetings', 'held_on', false) : none, q('news', 'created_at', false),
     loadNotices(), sb.from('attendance').select('*'), q('videos', 'created_at', false),
-    isCoach() ? q('notes', 'created_at', false) : none, isCoach() ? q('goals', 'month', false) : none]);
+    isCoach() ? q('goals', 'month', false) : none]);
   const allMatches = m.data || [], matches = allMatches.filter((x) => !x.pending), today = todayJst(); // 確認待ちは、まだ試合の記録ではない
   if (nt.list.length && !hidden('announcements')) {
     main.append(el('h2', { class: 'sec' }, txt('お知らせ'), el('a', { href: '#announcements', textContent: 'すべて →' })));
@@ -1471,29 +1468,9 @@ async function viewList(main, key, sec) {
   const [col, asc] = sec.order;
   const { data, error } = await q(sec.table, col, asc), rows = visibleRows(sec, data || []);
   if (error) main.append(el('p', { class: 'msg', textContent: '読み込めませんでした' }));
-  if (sec.private) main.append(el('p', { class: 'muted', textContent: isCoach() ? '選手が書いた内容は、本人とコーチだけが見られます。' : '自分とコーチだけが見られます。ほかの選手には見えません。' }));
+  if (sec.private) main.append(el('p', { class: 'muted', textContent: key === 'notes' ? '自分だけが見られます。コーチやほかの人には見えません。' : isCoach() ? '選手が書いた内容は、本人とコーチだけが見られます。' : '自分とコーチだけが見られます。ほかの選手には見えません。' }));
   if (!rows.length) { main.append(empty(sec.icon || '🎾', canAdd(sec) ? 'まだありません。右下のボタンから追加できます。' : 'まだありません。')); return; }
   rows.forEach((r) => main.append(genericCard(key, r, sec)));
-}
-
-// アカウント(コーチ): 自分のパスワードを決める・変える。最初の仮のパスワードは、ここで自分のものに変える
-function viewAccount(main) {
-  const f1 = passwordField('pw1', 'new-password'), f2 = passwordField('pw2', 'new-password'), pw1 = f1.input, pw2 = f2.input;
-  const msg = el('p', { class: 'msg' }), ok = el('p', { class: 'muted', style: 'color:var(--win);font-weight:700' });
-  const form = el('form', {}, el('label', { htmlFor: 'pw1', textContent: '新しいパスワード(12文字以上。パスワード管理アプリで作ると安全です)' }), f1.wrap,
-    el('label', { htmlFor: 'pw2', textContent: 'もう一度' }), f2.wrap, msg, ok, el('div', { class: 'actions' }, el('button', { class: 'btn ball', type: 'submit', textContent: 'パスワードを決める' })));
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault(); ok.textContent = ''; msg.textContent = '';
-    if (pw1.value.length < 12) { msg.textContent = 'パスワードは、12文字以上にしてください'; return; }
-    if (pw1.value !== pw2.value) { msg.textContent = '2回の入力が、一致しません'; return; }
-    const { error } = await sb.auth.updateUser({ password: pw1.value });
-    if (error) { msg.textContent = 'できませんでした: ' + error.message; return; }
-    pw1.value = ''; pw2.value = ''; ok.textContent = 'パスワードを決めました。次からは、メールアドレスとパスワードで入れます。';
-  });
-  main.append(el('div', { class: 'card' }, el('h3', { textContent: state.me.name }), el('div', { class: 'muted', textContent: roleName[state.me.role] || '' })),
-    el('div', { class: 'card' }, el('h3', { textContent: 'ログイン用のパスワード' }), form),
-    el('div', { class: 'card' }, el('h3', { textContent: 'この端末' }), el('p', { class: 'muted', textContent: '一度入ると、この端末が、ログインを覚えています。ログアウトしなければ、そのままです。ホーム画面に追加して使うと、より安定します。' }),
-      el('button', { class: 'btn', type: 'button', textContent: 'ログアウト', onclick: () => $('logout').click() })));
 }
 
 // ---------- 全体 ----------
@@ -1506,7 +1483,8 @@ async function loadRefs() {
 }
 
 async function render() {
-  if (hidden(location.hash.slice(1))) { // 前に開いた住所や、ほかの画面のリンクからも、入れないようにする
+  const at = location.hash.slice(1);
+  if (hidden(at) || at === 'account') { // 隠した画面・なくした画面は、前に開いた住所や、ほかの画面のリンクからも、入れないようにする
     location.replace('#home'); return; }
   const key = location.hash.slice(1) || 'home', token = ++state.token;
   // 別の画面に移るときは、新しい内容が届くまで、前の画面の中身を残さない(同じ画面の更新では、ちらつかせない)
@@ -1522,7 +1500,6 @@ async function render() {
   else if (key === 'home') await viewHome(main); else if (key === 'menu') viewMenu(main); else if (key === 'ranking') await viewRanking(main);
   else if (key === 'matches') await viewMatches(main, sec); else if (key === 'players') await viewPlayers(main, sec);
   else if (key === 'announcements') await viewAnnouncements(main, sec); else if (key === 'events') await viewEvents(main, sec);
-  else if (key === 'account') viewAccount(main);
   else if (key === 'tests') await viewTests(main, sec); else if (key === 'fitness') await viewFitness(main, sec);
   else if (key === 'training') await viewTraining(main); else if (key === 'live') await viewLive(main);
   else if (sec) await viewList(main, key, sec);
