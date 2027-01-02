@@ -300,6 +300,21 @@
       }),
     }));
   }
+  // 空きがないのではなく、データが取れていないだけか(取得の失敗、または自動で取っていないエリア)
+  function courtUnknown(d, date, site) {
+    if ((d.failures || []).some((f) => (!site || f.s === site) && (!f.d || f.d === date))) return true;
+    return !!site && !d.courts.some((c) => c[0] === site);
+  }
+  // 日付を、月曜はじまりの週ごとにまとめる(土日が並ぶように)。今日より前の日は出さない。[{ start, end, days }]
+  function courtWeeks(dates, today) {
+    const weeks = new Map(), iso = (t) => new Date(t).toISOString().slice(0, 10);
+    for (const d of (dates || []).filter((x) => x >= today).sort()) {
+      const t = Date.parse(d + 'T00:00:00Z'), mon = t - ((new Date(t).getUTCDay() + 6) % 7) * 864e5, start = iso(mon);
+      if (!weeks.has(start)) weeks.set(start, { start, end: iso(mon + 6 * 864e5), days: [] });
+      weeks.get(start).days.push(d);
+    }
+    return [...weeks.values()];
+  }
   // 「9:30」のような表示(9 → 9:00)
   function courtTime(h) { const m = Math.round((h % 1) * 60); return Math.floor(h) + ':' + String(m).padStart(2, '0'); }
   // データが古いか: 更新時刻から hours 時間(既定12)以上たっていれば true。読めない時刻も古い扱い
@@ -437,7 +452,7 @@
     return Object.fromEntries([...found].map(([id, x]) => [id, x.l]));
   }
 
-  const api = { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, sortByKana, needsOpponent, opponentText, HIDEABLE, HIDDEN_DEFAULT, cleanHidden, isHidden, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, RESULTS, MATCH_TYPES, FORMATS, SLOTS, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay, currentServer, livePointPatch, closeSetPatch, undoStack, withUndo, SHOTS, SHOTS_MAX, SHOT_LEN, cleanShots, shotChoices, pointLabel, pointStats, serveStats, attachLive };
+  const api = { courtSlotsByFacility, courtWeeks, courtUnknown, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, sortByKana, needsOpponent, opponentText, HIDEABLE, HIDDEN_DEFAULT, cleanHidden, isHidden, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, RESULTS, MATCH_TYPES, FORMATS, SLOTS, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay, currentServer, livePointPatch, closeSetPatch, undoStack, withUndo, SHOTS, SHOTS_MAX, SHOT_LEN, cleanShots, shotChoices, pointLabel, pointStats, serveStats, attachLive };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TeamLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

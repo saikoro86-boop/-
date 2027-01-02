@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-const { courtSlotsByFacility, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, sortByKana, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay, currentServer, livePointPatch, closeSetPatch, pointLabel, pointStats, SHOTS, cleanShots, shotChoices, serveStats, attachLive, undoStack, withUndo, needsOpponent, opponentText, HIDDEN_DEFAULT, cleanHidden, isHidden } = createRequire(import.meta.url)('../web/logic.js');
+const { courtSlotsByFacility, courtWeeks, courtUnknown, courtTime, isStaleData, attendanceSummary, monthGrid, shiftMonth, eventsByDate, youtubeId, isTentativeDate, sortByKana, groupByTournament, normalizeScore, guessResult, isValidDate, validateMatchRow, blankMatchRow, toMatchPayload, parseTable, nameKey, matchMember, canonicalScore, parseNotebookTab, addPoint, pointDisplay, currentServer, livePointPatch, closeSetPatch, pointLabel, pointStats, SHOTS, cleanShots, shotChoices, serveStats, attachLive, undoStack, withUndo, needsOpponent, opponentText, HIDDEN_DEFAULT, cleanHidden, isHidden } = createRequire(import.meta.url)('../web/logic.js');
 
 test('スコアの表記を半角にそろえる', () => {
   assert.equal(normalizeScore('６－４、３ー６  7-5'), '6-4, 3-6 7-5');
@@ -439,4 +439,22 @@ test('選手は、ふりがなのあいうえお順。カタカナも同じに�
   const list = [{ name: '山﨑' , kana: 'やまさき' }, { name: '新人' }, { name: '沢井', kana: 'さわい' }, { name: '八神', kana: 'ヤガミ' }, { name: '佐和', kana: 'さわ' }, { name: '岸田', kana: ' きしだ' }];
   assert.deepEqual(sortByKana(list).map((p) => p.name), ['岸田', '佐和', '沢井', '八神', '山﨑', '新人']);
   assert.deepEqual(sortByKana(null), []);
+});
+
+test('コート空き: 月曜はじまりの週にまとめ、過ぎた日は出さない(年をまたいでも)', () => {
+  const w = courtWeeks(['2027-01-04', '2026-12-31', '2027-01-03', '2027-01-10', '2026-12-29', '2027-01-11'], '2026-12-31');
+  assert.deepEqual(w, [
+    { start: '2026-12-28', end: '2027-01-03', days: ['2026-12-31', '2027-01-03'] },
+    { start: '2027-01-04', end: '2027-01-10', days: ['2027-01-04', '2027-01-10'] },
+    { start: '2027-01-11', end: '2027-01-17', days: ['2027-01-11'] }]);
+  assert.deepEqual(courtWeeks([], '2026-12-31'), []);
+});
+
+test('コート空き: 取得できなかった日と、自動で取っていないエリアは「空きなし」にしない', () => {
+  const d = { courts: [['奈良市', 'A', '1'], ['生駒市', 'B', '1']], failures: [{ s: '奈良市', d: '2027-01-04' }] };
+  assert.equal(courtUnknown(d, '2027-01-04', '奈良市'), true);
+  assert.equal(courtUnknown(d, '2027-01-04', ''), true);
+  assert.equal(courtUnknown(d, '2027-01-05', '奈良市'), false);
+  assert.equal(courtUnknown(d, '2027-01-04', '生駒市'), false);
+  assert.equal(courtUnknown(d, '2027-01-04', '木津川市'), true);
 });

@@ -1361,7 +1361,12 @@ async function viewEvents(main, sec) {
   }
 }
 
-// コート空き(コーチだけ): 空き状況アプリが公開している data2.json を読んで、日・エリアごとに出す。更新時刻と、古いときの警告つき
+function courtCard(f) {
+  const L = window.TeamLogic, span = (s) => L.courtTime(s.start) + '〜' + L.courtTime(s.end) + (s.off ? '(☎)' : '');
+  return el('div', { class: 'card' }, el('div', { class: 'cards-pad' }, el('b', { textContent: f.facility }),
+    ...f.courts.map((ct) => el('p', { class: 'muted', textContent: ct.court + ': ' + ct.spans.map(span).join(' / ') }))));
+}
+// コート空き(コーチだけ): 空き状況アプリが公開している data2.json を読んで、週・エリアごとに出す。更新時刻と、古いときの警告つき
 // 注意: このデータは公開サイト上にあり、「コーチだけ」は表示を隠しているだけ(守っているのではない)
 async function courtView(main, cal) {
   const L = window.TeamLogic, box = el('div');
@@ -1373,9 +1378,9 @@ async function courtView(main, cal) {
     d = await r.json();
     if (d.v !== 2 || !d.byDate || !d.courts) throw new Error('format');
   } catch { box.append(el('p', { class: 'muted', textContent: 'コートの空き状況を読み込めませんでした。しばらくしてからもう一度開いてください。' })); return; }
-  const st = cal.courts || (cal.courts = { site: '', date: null });
-  const dates = Object.keys(d.byDate).sort();
-  if (!dates.includes(st.date)) st.date = dates.find((x) => x >= todayJst()) || dates[0] || null;
+  const st = cal.courts || (cal.courts = { site: '', week: null, open: new Set() });
+  const weeks = L.courtWeeks(Object.keys(d.byDate), todayJst());
+  if (!weeks.some((w) => w.start === st.week)) st.week = weeks[0]?.start || null;
   if (st.site && !d.sites.includes(st.site)) st.site = '';
   const stale = L.isStaleData(d.updatedAt, Date.now());
   const when = new Date(d.updatedAt).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -1385,13 +1390,20 @@ async function courtView(main, cal) {
     const sel = el('select', { ariaLabel: 'エリア', onchange: (e) => { st.site = e.target.value; draw(); } }, el('option', { value: '', textContent: 'すべてのエリア' }), ...d.sites.map((s) => el('option', { value: s, textContent: s })));
     sel.value = st.site;
     box.append(sel);
-    box.append(el('div', { class: 'chips' }, dates.map((x) => el('button', { class: 'pill' + (x === st.date ? ' on' : ''), type: 'button', textContent: fmtDate(x), onclick: () => { st.date = x; draw(); } }))));
-    const facs = L.courtSlotsByFacility(d, st.date, st.site);
-    if (!facs.length) { box.append(el('p', { class: 'muted', textContent: 'この日の空きはありません。' })); return; }
-    for (const f of facs) {
-      const c = el('div', { class: 'card' }, el('div', { class: 'cards-pad' }, el('b', { textContent: f.facility })));
-      for (const ct of f.courts) c.querySelector('.cards-pad').append(el('p', { class: 'muted', textContent: ct.court + ': ' + ct.spans.map((s) => L.courtTime(s.start) + '〜' + L.courtTime(s.end) + (s.off ? '(☎)' : '')).join(' / ') }));
-      box.append(c);
+    const at = weeks.findIndex((w) => w.start === st.week), week = weeks[at];
+    if (!week) { box.append(el('p', { class: 'muted', textContent: '今日より先のデータがありません。' })); return; }
+    const move = (label, to, mark) => el('button', { class: 'pill', type: 'button', ariaLabel: label, disabled: !weeks[to], textContent: mark, onclick: () => { st.week = weeks[to].start; draw(); } });
+    box.append(el('div', { class: 'cal-head' }, move('前の週', at - 1, '‹'), el('b', { textContent: `${fmtDate(week.start)} 〜 ${fmtDate(week.end)}` }), move('次の週', at + 1, '›')));
+    // 1日に100面をこえることがあるので、日ごとにたたんでおき、押した日だけ中身を作る
+    for (const day of week.days) {
+      const facs = L.courtSlotsByFacility(d, day, st.site), dow = new Date(day + 'T00:00:00Z').getUTCDay();
+      const head = el('b', { class: dow === 0 ? 'sun' : dow === 6 ? 'sat' : '', textContent: fmtDate(day) });
+      if (!facs.length) { box.append(el('div', { class: 'court-day none' }, head, el('span', { class: 'muted', textContent: L.courtUnknown(d, day, st.site) ? 'データなし(空き状況アプリで確認)' : '空きなし' }))); continue; }
+      const body = el('div'), fill = () => { if (!body.childElementCount) body.append(...facs.map(courtCard)); };
+      const row = el('details', { class: 'court-day', open: st.open.has(day) }, el('summary', {}, head, el('span', { class: 'muted', textContent: `${facs.length}か所に空き` })), body);
+      if (row.open) fill();
+      row.addEventListener('toggle', () => { if (row.open) { st.open.add(day); fill(); } else st.open.delete(day); });
+      box.append(row);
     }
     box.append(el('p', { class: 'muted', textContent: '予約は各予約サイトから(☎は電話受付の枠)。詳しい案内は空き状況アプリで。' }));
   };
