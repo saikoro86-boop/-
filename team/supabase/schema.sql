@@ -279,16 +279,16 @@ create table if not exists notes (
   created_at timestamptz not null default now(),
   noted_on date, title text not null, body text
 );
-alter table notes add column if not exists shared boolean not null default false; -- コーチに「提出」したかどうか。本人は常に自分の記事を読めるが、コーチが読めるのは shared=true の記事だけ(監督も例外なし)
+alter table notes add column if not exists shared boolean not null default false; -- 今は使わない(前は「コーチに見せる」の印)。ノートは本人だけが読める。コーチ・監督も読めない
 alter table notes enable row level security;
 drop policy if exists notes_read on notes;
-create policy notes_read on notes for select to authenticated using (created_by = auth.uid() or (is_coach() and shared = true));
+create policy notes_read on notes for select to authenticated using (created_by = auth.uid());
 drop policy if exists notes_insert on notes;
 create policy notes_insert on notes for insert to authenticated with check (created_by = auth.uid());
 drop policy if exists notes_update on notes;
-create policy notes_update on notes for update to authenticated using (created_by = auth.uid() or is_coach()) with check (created_by = auth.uid() or is_coach());
+create policy notes_update on notes for update to authenticated using (created_by = auth.uid()) with check (created_by = auth.uid());
 drop policy if exists notes_delete on notes;
-create policy notes_delete on notes for delete to authenticated using (created_by = auth.uid() or is_coach());
+create policy notes_delete on notes for delete to authenticated using (created_by = auth.uid());
 
 -- ===== 月の目標とふりかえり: 本人と監督だけ。コメント欄は監督だけが書ける =====
 create table if not exists goals (
