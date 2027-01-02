@@ -32,8 +32,8 @@ const SECTIONS = {
   matches: { label: '試合記録', table: 'matches', title: 'opponent', order: ['played_on', false], add: ['coach'], fab: '＋ 試合を記録', fields: [
     { key: 'played_on', label: '日付', type: 'date', required: true },
     { key: 'match_type', label: '種別', type: 'select', options: ['シングルス', 'ダブルス'], noBlank: true },
-    { key: 'player_id', label: '選手', type: 'player' },
-    { key: 'partner_id', label: 'ペア(ダブルスのとき)', type: 'player' },
+    { key: 'player_id', label: '選手1', type: 'player' },
+    { key: 'partner_id', label: '選手2(ダブルスのとき)', type: 'player' },
     { key: 'opponent', label: '対戦相手(ペアは「・」でつなぐ)', type: 'text', required: true },
     { key: 'opponent_school', label: '対戦校', type: 'text' },
     { key: 'format', label: '区分', type: 'select', options: ['団体戦', '個人戦'] },
@@ -101,8 +101,8 @@ const SECTIONS = {
   live: { label: 'ライブスコア', custom: true, table: 'live_matches', title: 'opponent', add: ['coach', 'recorder'], icon: '🔴', hint: '大会会場で、その場のスコア', fab: '＋ 試合を始める', fields: [
     { key: 'recorder', label: '記録者', type: 'text', defaultMe: true },
     { key: 'match_type', label: '種別', type: 'select', options: ['シングルス', 'ダブルス'], noBlank: true },
-    { key: 'player_id', label: '選手', type: 'player', required: true },
-    { key: 'partner_id', label: 'ペア(ダブルスのとき)', type: 'player' },
+    { key: 'player_id', label: '選手1', type: 'player', required: true },
+    { key: 'partner_id', label: '選手2(ダブルスのとき)', type: 'player' },
     { key: 'opponent', label: '対戦相手(分からなければ空欄。あとで入れられます)', type: 'text' },
     { key: 'opponent_school', label: '対戦校', type: 'text' },
     { key: 'slot', label: '何番手(団体戦のとき)', type: 'select', options: ['S1', 'S2', 'S3', 'D1', 'D2'] },
@@ -345,8 +345,12 @@ function openSheet(sec, row, presets) {
       if (payload.score) payload.score = window.TeamLogic.normalizeScore(payload.score); // 全角のスコアも、半角にそろえる
       if (!payload.player_id) { msg.textContent = '選手を選んでください'; return; }
       if (payload.match_type === 'ダブルス') {
-        if (!payload.partner_id || payload.partner_id === payload.player_id) { msg.textContent = 'ダブルスは、選手とは別の人を、ペアに選んでください'; return; }
+        if (!payload.partner_id || payload.partner_id === payload.player_id) { msg.textContent = 'ダブルスは、選手2に、選手1とは別の人を選んでください'; return; }
       } else payload.partner_id = null; // シングルスに、ペアは付けない
+    }
+    if (sec.table === 'live_matches') { // 選手2は会場では空でもよい(試合記録にするときに入れる)が、同じ人とシングルスの選手2は止める
+      if (payload.match_type !== 'ダブルス') payload.partner_id = null;
+      else if (payload.partner_id === payload.player_id) { msg.textContent = '選手2に、選手1とは別の人を選んでください'; return; }
     }
     if (sec.selfField && !payload[sec.selfField]) payload[sec.selfField] = state.me.id; // 本人の分として保存する
     if (sec.approval) { if (!row) payload.approved = isCoach(); else if (!isCoach()) payload.approved = false; } // 選手の追加・編集は、コーチの承認待ちにする
@@ -423,8 +427,8 @@ function openBatchMatches() {
         sel.value = r[key] || ''; sel.addEventListener('change', () => { r[key] = sel.value; touch(); }); return sel;
       };
       const people = ps.map((p) => [p.id, p.name]);
-      const player = pick('player_id', people, '選手を選ぶ');
-      const partner = pick('partner_id', people, 'ペアを選ぶ');
+      const player = pick('player_id', people, '選手1を選ぶ');
+      const partner = pick('partner_id', people, '選手2を選ぶ');
       const NAME_WARN = /登録された選手に見つかりません|同じ苗字/;
       const clearNameWarn = () => { // 選手(ダブルスはペアも)を選んだら、「見つかりません」のメモを、画面からも消す
         if (!(r.player_id && (r.match_type !== 'ダブルス' || r.partner_id) && r._warn)) return;
@@ -447,7 +451,7 @@ function openBatchMatches() {
       card.append(
         field('日付', mk('played_on', 'date'), miss('played_on')), field('対戦校', mk('opponent_school', 'text', { autocomplete: 'off' })),
         field('種別', type, miss('match_type')), field('区分', pick('format', L.FORMATS.map((x) => [x, x]), '—'), miss('format')),
-        field('選手', player, miss('player_id')), field('ペア(ダブルス)', partner, miss('partner_id')),
+        field('選手1', player, miss('player_id')), field('選手2(ダブルス)', partner, miss('partner_id')),
         field('相手(ペアは「・」でつなぐ)', mk('opponent', 'text', { placeholder: '相手の名前', autocomplete: 'off' }), miss('opponent', 'full')),
         field('スコア(自分 - 相手)', score), field('結果', result),
         field('何番手(団体戦)', pick('slot', L.SLOTS.map((x) => [x, x]), '—'), miss('slot')), field('大会・試合名', mk('tournament', 'text', { autocomplete: 'off' })),
