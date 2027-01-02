@@ -992,9 +992,8 @@ async function viewTraining(main) {
         ...options.map((o) => trainingRow(o, mine.find((r) => r.option_id === o.id), today)));
     }
   } else {
-    const ps = members(), did = new Set(rows.filter((r) => r.done_on === today && r.count > 0).map((r) => r.player_id)), not = ps.filter((p) => !did.has(p.id));
-    main.append(el('div', { class: 'card' }, el('h3', { textContent: `今日の報告: ${ps.length - not.length}/${ps.length}` }),
-      not.length ? el('div', {}, el('b', { class: 'muted', textContent: 'まだの人: ' }), not.map((p) => chip(p.name))) : el('p', { class: 'muted', textContent: '全員、報告ずみです。' })));
+    const ps = members(), did = new Set(rows.filter((r) => r.done_on === today && r.count > 0).map((r) => r.player_id));
+    main.append(el('div', { class: 'card' }, el('h3', { textContent: `今日の報告: ${ps.filter((p) => did.has(p.id)).length}/${ps.length}` })));
     if (options.length) main.append(el('div', { class: 'card' }, el('h3', { textContent: 'メニュー一覧(押すと編集できます)' }),
       ...options.map((o) => el('button', { class: 'fit-row', type: 'button', onclick: () => openSheet(SECTIONS.training_options, o) },
         el('span', { textContent: o.label }), el('span', { class: 'muted', textContent: '編集 ›' })))));
